@@ -1,0 +1,607 @@
+2026-11-13 16:05:43 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:05:43 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:05:43 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:05:43 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:05:44 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 16:13:28 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:13:29 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:13:29 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:13:31 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:14:50 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 16:27:40 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:27:40 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:27:40 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:27:41 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:27:41 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 16:37:44 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:37:44 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:37:44 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:37:45 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:37:54 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 16:37:57 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 640x480 @ 30.0 FPS via Media Foundation
+2026-11-13 16:37:57 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 16:38:07 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_093807.png (640x480)
+2026-11-13 16:38:07 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 16:38:10 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 16:39:57 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 16:39:59 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 640x480 @ 30.0 FPS via Media Foundation
+2026-11-13 16:39:59 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 16:40:13 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 16:40:17 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 16:40:41 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 16:40:45 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 640x480 @ 30.0 FPS via Media Foundation
+2026-11-13 16:40:45 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 16:41:04 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 16:41:05 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 16:43:50 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-13 16:43:50 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 16:43:55 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 16:43:55 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 16:43:56 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #2 at 1280x720 @ 60.0 FPS via Media Foundation
+2026-11-13 16:43:56 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #2
+2026-11-13 16:43:59 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #2
+2026-11-13 16:43:59 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #2
+2026-11-13 16:43:59 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #1 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-13 16:43:59 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #1
+2026-11-13 16:44:01 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #1
+2026-11-13 16:44:01 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #1
+2026-11-13 16:44:03 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-13 16:44:03 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 16:44:05 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 16:44:05 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 16:45:51 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-13 16:45:51 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 16:46:03 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:46:03 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:46:03 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:46:03 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:46:04 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 16:46:10 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 16:46:10 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 16:46:10 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 16:46:18 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:46:18 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:46:18 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:46:19 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:46:36 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-13 16:46:40 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-13 16:46:42 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 16:46:42 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-13 16:47:38 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-13 16:47:38 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-13 16:47:54 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 16:49:20 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:49:20 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:49:20 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:49:21 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:49:28 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-13 16:49:32 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 16:49:32 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-13 16:52:07 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-13 16:52:08 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-13 16:52:08 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 16:58:41 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 16:58:41 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 16:58:41 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 16:58:42 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 16:58:42 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 17:00:14 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 17:00:14 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 17:00:14 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 17:00:15 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 17:00:19 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-13 17:00:25 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:00:25 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-13 17:04:11 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-13 17:04:12 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-13 17:04:20 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:04:20 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-13 17:19:39 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-13 17:19:39 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-13 17:19:39 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 17:29:18 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 17:29:18 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 17:29:18 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 17:29:18 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 17:29:19 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 17:31:16 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 17:31:16 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 17:31:16 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 17:31:17 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 17:31:21 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-13 17:31:27 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:31:27 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-13 17:33:47 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-13 17:35:58 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-13 17:35:58 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 17:36:26 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 17:36:26 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 17:36:26 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 17:36:27 | INFO     | core.calibration.calibration_engine | Loaded 0 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 17:36:27 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 17:36:32 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-13 17:36:36 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:36:36 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-13 17:37:28 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-13 17:38:25 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-13 17:38:25 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 17:40:16 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 17:40:17 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 17:40:17 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 17:40:17 | INFO     | core.calibration.calibration_engine | Loaded 0 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 17:40:17 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 17:40:22 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-13 17:51:26 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 17:51:26 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 17:51:26 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 17:51:27 | INFO     | core.calibration.calibration_engine | Loaded 0 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 17:51:27 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 17:51:33 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 17:51:39 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:51:39 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 17:51:50 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 17:51:50 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 17:51:50 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #1 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-13 17:51:50 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #1
+2026-11-13 17:51:57 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #1
+2026-11-13 17:51:57 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #1
+2026-11-13 17:51:58 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #2 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:51:58 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #2
+2026-11-13 17:52:01 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #2
+2026-11-13 17:52:01 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #2
+2026-11-13 17:52:02 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:52:02 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 17:52:04 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 17:52:04 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 17:52:06 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:52:06 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 17:52:56 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 17:53:37 | INFO     | core.imaging.image_manager | Reset image buffer to unmodified original source.
+2026-11-13 17:53:52 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 17:53:57 | INFO     | core.imaging.image_manager | Reset image buffer to unmodified original source.
+2026-11-13 17:54:04 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 17:54:05 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 17:54:05 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 17:54:45 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 17:56:25 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 17:56:37 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 17:57:06 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 17:57:06 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 18:42:50 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 18:43:01 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 18:43:01 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 18:43:01 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 18:43:03 | INFO     | core.calibration.calibration_engine | Loaded 0 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 18:43:03 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 18:44:50 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 18:44:54 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 18:44:54 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 18:45:57 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 18:46:18 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 18:46:22 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 18:46:22 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 18:46:24 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 18:46:24 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 18:47:03 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 18:47:03 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 18:47:36 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 18:47:38 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_114738.png (1280x720)
+2026-11-13 18:49:10 | INFO     | core.imaging.image_manager | Opened image 'C:\Users\raiha\OneDrive\Pictures\Screenshots\Screenshot 2026-10-30 103157.png' (472x202)
+2026-11-13 18:49:53 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 18:52:32 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 18:52:32 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 18:53:17 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 18:53:29 | INFO     | core.imaging.image_manager | Saved processed image to 'C:\Users\raiha\Downloads\oijoijlkjlkjlkj.png'
+2026-11-13 18:54:12 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 18:55:01 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_115501.png (1280x720)
+2026-11-13 18:55:01 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 18:55:05 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_115505.png (1280x720)
+2026-11-13 18:55:07 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_115507.png (1280x720)
+2026-11-13 18:55:08 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_115508.png (1280x720)
+2026-11-13 18:55:15 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 18:55:59 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:06:39 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:06:39 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:06:39 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:06:41 | INFO     | core.calibration.calibration_engine | Loaded 3 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:06:41 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:06:49 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 19:06:54 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:06:54 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 19:10:13 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 19:10:13 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 19:10:16 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:10:16 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 19:12:06 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 19:12:07 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 19:12:07 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 19:12:08 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:12:08 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 19:12:08 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 19:12:08 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 19:12:12 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:12:12 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 19:13:27 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:13:27 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:13:27 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:13:29 | INFO     | core.calibration.calibration_engine | Loaded 3 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:13:29 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:13:29 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:13:59 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 19:13:59 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 19:14:10 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:14:10 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 19:17:28 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 19:17:28 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 19:17:28 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:17:38 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:17:38 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:17:38 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:17:39 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:17:40 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:17:45 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 19:17:49 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:17:49 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 19:20:15 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 19:20:15 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 19:20:15 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:32:12 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:32:12 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:32:12 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:32:12 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:32:12 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:32:13 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:32:38 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:32:38 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:32:38 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:32:38 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:32:39 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:33:45 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:43:22 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:43:22 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:43:22 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:43:22 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:43:23 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:43:23 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:46:16 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:46:16 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:46:16 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:46:17 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:46:17 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:46:35 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 19:46:44 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:46:44 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:46:47 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_124647.png (1280x720)
+2026-11-13 19:46:47 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:48:39 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:50:39 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:51:22 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:51:44 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_125144.png (1280x720)
+2026-11-13 19:51:44 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:52:01 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:52:10 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:52:10 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 19:52:13 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 100.0 FPS via DirectShow
+2026-11-13 19:52:13 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:52:19 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:52:19 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 19:52:23 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 100.0 FPS via DirectShow
+2026-11-13 19:52:23 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:52:26 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:52:27 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 19:52:32 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-13 19:52:32 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:52:39 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:52:40 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 19:52:48 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via AUTO
+2026-11-13 19:52:48 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:53:11 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:53:11 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:53:11 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:53:12 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:53:12 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:53:12 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:53:36 | INFO     | core.imaging.image_manager | Reset image buffer to unmodified original source.
+2026-11-13 19:53:46 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:53:46 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 19:53:46 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 19:53:59 | INFO     | app.application | Initializing MicroMeasure v0.1.0
+2026-11-13 19:53:59 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 19:53:59 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 19:54:00 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 19:54:00 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 19:54:08 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 19:54:17 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:54:17 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 19:54:22 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_125422.png (1280x720)
+2026-11-13 19:54:22 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 19:56:23 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 19:56:24 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 19:56:24 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 19:58:50 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_125850.png (1280x720)
+2026-11-13 19:58:50 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 20:02:00 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 20:02:37 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:06:37 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:06:37 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:06:37 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:06:38 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:06:38 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:06:39 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:07:03 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:07:03 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:07:03 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:07:04 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:07:05 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:11:05 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:17:35 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:17:35 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:17:35 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:17:37 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:17:37 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:18:18 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:18:35 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:18:35 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:18:35 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:18:36 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:18:37 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:19:01 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:19:46 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:19:46 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:19:46 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:19:48 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:19:48 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:19:51 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:20:27 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:20:27 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:20:27 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:20:28 | INFO     | core.calibration.calibration_engine | Loaded 4 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:20:28 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:20:51 | INFO     | core.imaging.image_manager | Opened image 'C:\Users\raiha\OneDrive\Pictures\2.0 Side View_2.jpg' (5528x807)
+2026-11-13 20:28:33 | INFO     | core.imaging.image_manager | Opened image 'C:\Users\raiha\OneDrive\Pictures\2.0 Side View_2.jpg' (5528x807)
+2026-11-13 20:33:10 | INFO     | core.imaging.image_manager | Opened image 'C:\Users\raiha\Downloads\ISM-PM200SB-3.jpg' (800x800)
+2026-11-13 20:33:49 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 20:33:55 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 32.0 FPS via DirectShow
+2026-11-13 20:33:55 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:34:03 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:34:19 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:34:20 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_133420.png (1280x720)
+2026-11-13 20:34:20 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:34:45 | INFO     | core.imaging.image_manager | Reset image buffer to unmodified original source.
+2026-11-13 20:34:55 | INFO     | core.imaging.image_manager | Saved processed image to 'D:\Microscope Measurment Project\snapshot_20261113_133420.png'
+2026-11-13 20:35:14 | INFO     | core.imaging.image_manager | Saved processed image to 'D:\Microscope Measurment Project\snapshot_20261113_133420.png'
+2026-11-13 20:35:27 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:36:06 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:36:06 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:36:07 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:36:07 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 20:36:10 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 32.0 FPS via DirectShow
+2026-11-13 20:36:10 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:36:32 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:36:32 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 20:36:32 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:36:45 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:36:45 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:36:45 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:36:46 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:36:46 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:36:55 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 20:37:04 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 20:37:04 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:37:43 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:37:44 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 20:37:47 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 20:37:47 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:37:52 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:37:52 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 20:37:52 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:38:07 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:38:07 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:38:07 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:38:08 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:38:08 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:38:12 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 20:38:14 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 20:38:14 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:38:17 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261113_133817.png (1280x720)
+2026-11-13 20:38:17 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:38:20 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:38:29 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:38:29 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:38:29 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:38:30 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:38:30 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:38:31 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:38:34 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:38:34 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 20:38:35 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 20:38:35 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 20:39:59 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:39:59 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:39:59 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:40:00 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:40:00 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:40:05 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 20:40:09 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 20:40:09 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 20:40:26 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 20:40:30 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 20:40:34 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 20:40:34 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 20:41:40 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 20:41:40 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 20:41:42 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 20:41:42 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-13 20:41:58 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-13 20:41:58 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-13 20:41:58 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-13 20:46:05 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-13 20:46:05 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-13 20:46:05 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-13 20:46:07 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-13 20:46:07 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-13 20:46:13 | INFO     | core.imaging.image_manager | Reset image buffer to unmodified original source.
+2026-11-13 21:11:40 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-13 21:11:44 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 21:11:44 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 21:13:42 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 21:13:42 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 21:13:43 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-13 21:13:43 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-13 21:15:35 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-13 21:15:35 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-13 21:15:35 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-15 09:06:46 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-15 09:06:46 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-15 09:06:46 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-15 09:06:47 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-15 09:06:47 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-15 09:06:48 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-15 09:07:41 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-15 09:07:41 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-15 09:07:41 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-15 09:07:43 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-15 09:07:44 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-15 09:07:50 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-15 09:07:56 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-15 09:07:56 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-15 09:10:21 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-15 09:10:22 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-15 09:10:22 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-15 11:12:09 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-15 11:12:09 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-15 11:12:09 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-15 11:12:10 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-15 11:12:10 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-15 11:12:10 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-15 11:13:45 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-15 11:13:45 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-15 11:13:45 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-15 11:13:46 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-15 11:13:46 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-15 11:14:01 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-15 11:14:04 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-15 11:14:04 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-15 11:14:40 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-15 11:14:42 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-15 11:14:45 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-15 11:15:11 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-15 11:15:11 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-15 11:15:34 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-15 11:15:53 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-15 11:15:53 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-15 19:48:03 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-15 19:48:03 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-15 19:48:03 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-15 19:48:05 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-15 19:48:06 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-15 19:48:19 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-15 19:48:24 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-15 19:48:24 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-15 19:54:54 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261115_125454.png (1280x720)
+2026-11-15 19:54:54 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-15 19:55:05 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-15 19:55:08 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-15 19:55:23 | INFO     | core.camera.camera_manager | Captured snapshot snapshot_20261115_125523.png (1280x720)
+2026-11-15 19:55:55 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-15 19:56:56 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #0 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-15 19:56:56 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #0
+2026-11-15 19:57:00 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #0
+2026-11-15 19:57:01 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #0
+2026-11-15 19:57:01 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-15 19:57:41 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-15 19:57:41 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-15 19:57:41 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-15 19:57:42 | INFO     | core.calibration.calibration_engine | Loaded 5 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-15 19:57:42 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-16 08:43:56 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-16 08:44:48 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-16 08:44:49 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-16 08:44:49 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-16 08:44:55 | INFO     | core.calibration.calibration_engine | Loaded 10 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-16 08:44:56 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-16 08:45:11 | INFO     | core.camera.camera_manager | Camera enumeration complete: 4 device(s) found.
+2026-11-16 08:45:17 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #1 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-16 08:45:18 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #1
+2026-11-16 08:45:20 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #1
+2026-11-16 08:45:20 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #1
+2026-11-16 08:45:24 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #2 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 08:45:24 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #2
+2026-11-16 08:45:32 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-16 08:45:34 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #2
+2026-11-16 08:45:34 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #2
+2026-11-16 08:45:36 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #1 at 1280x720 @ 30.0 FPS via Media Foundation
+2026-11-16 08:45:36 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #1
+2026-11-16 08:45:51 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #1
+2026-11-16 08:45:51 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #1
+2026-11-16 08:45:54 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 08:45:54 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-16 08:46:17 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-16 08:46:17 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-16 08:46:20 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 08:46:20 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 08:46:20 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 08:46:20 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 08:46:24 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 08:46:24 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 09:12:03 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 09:12:04 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 09:12:04 | INFO     | ui.main_window | MicroMeasure main window closed cleanly.
+2026-11-16 09:12:15 | INFO     | app.application | Initializing MicroMeasure v1.0.0
+2026-11-16 09:12:15 | INFO     | app.application | Applied stylesheet from D:\Microscope Measurment Project\resources\styles\industrial_light.qss
+2026-11-16 09:12:15 | INFO     | app.configuration | Loaded configuration from D:\Microscope Measurment Project\data\config.json
+2026-11-16 09:12:17 | INFO     | core.calibration.calibration_engine | Loaded 10 calibration profile(s) from D:\Microscope Measurment Project\data\calibration_profiles.json
+2026-11-16 09:12:17 | INFO     | app.application | MainWindow displayed; entering Qt event loop.
+2026-11-16 09:25:41 | INFO     | core.camera.camera_manager | Camera enumeration complete: 5 device(s) found.
+2026-11-16 09:25:48 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:25:48 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-16 09:25:52 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-16 09:25:52 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-16 09:25:55 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #4 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:25:55 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #4
+2026-11-16 09:26:05 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #4
+2026-11-16 09:26:05 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #4
+2026-11-16 09:26:08 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:26:08 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 09:26:08 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 09:26:08 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 09:26:13 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:26:13 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 09:27:08 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 09:27:08 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 09:35:16 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:35:16 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 09:51:09 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 09:51:10 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 09:51:19 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:51:19 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 09:51:50 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 09:51:52 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 09:52:48 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:52:48 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 09:53:31 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 09:53:32 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 09:53:49 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 09:53:49 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 09:58:12 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 09:58:46 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:01:43 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:02:51 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:03:09 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:03:27 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:12:56 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:14:34 | INFO     | core.camera.camera_device | Disconnected camera USB Microscope Camera #3
+2026-11-16 10:14:39 | INFO     | core.camera.camera_device | Connected to USB Microscope Camera #3 at 1280x720 @ 30.0 FPS via DirectShow
+2026-11-16 10:14:39 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:15:02 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:16:05 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:17:08 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:18:56 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:19:59 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:21:12 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:59:18 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:59:20 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 10:59:20 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3
+2026-11-16 10:59:33 | INFO     | core.imaging.image_manager | Reset image buffer to unmodified original source.
+2026-11-16 10:59:35 | INFO     | core.camera.camera_thread | CameraCaptureThread started for USB Microscope Camera #3
+2026-11-16 11:00:37 | INFO     | core.camera.camera_thread | CameraCaptureThread stopped for USB Microscope Camera #3

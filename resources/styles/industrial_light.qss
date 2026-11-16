@@ -1,0 +1,257 @@
+/* ==========================================================================
+   MicroMeasure Industrial Metrology Stylesheet
+   Inspired by INSIZE ISM-PRO and high-density engineering instrumentation UI
+   ========================================================================== */
+
+QMainWindow, QDialog {
+    background-color: #E6E8EB;
+    color: #1E232A;
+    font-family: "Segoe UI", "Inter", sans-serif;
+    font-size: 9pt;
+}
+
+QWidget {
+    color: #1E232A;
+    font-family: "Segoe UI", "Inter", sans-serif;
+    font-size: 9pt;
+}
+
+/* Menu Bar & Menus */
+QMenuBar {
+    background-color: #F8F9FA;
+    border-bottom: 1px solid #C4C9D0;
+    padding: 2px 4px;
+    font-weight: 500;
+}
+
+QMenuBar::item {
+    background: transparent;
+    padding: 4px 10px;
+    border-radius: 2px;
+}
+
+QMenuBar::item:selected {
+    background-color: #D6E6F7;
+    color: #0052A3;
+}
+
+QMenu {
+    background-color: #FFFFFF;
+    border: 1px solid #9AA1AC;
+    padding: 4px 2px;
+}
+
+QMenu::item {
+    padding: 5px 28px 5px 24px;
+}
+
+QMenu::item:selected {
+    background-color: #0066CC;
+    color: #FFFFFF;
+}
+
+QMenu::separator {
+    height: 1px;
+    background: #D8DCE2;
+    margin: 3px 6px;
+}
+
+/* GroupBoxes & Section Headers */
+QGroupBox {
+    background-color: #F3F4F6;
+    border: 1px solid #C4C9D0;
+    border-radius: 4px;
+    margin-top: 12px;
+    padding-top: 14px;
+    padding-bottom: 6px;
+    padding-left: 6px;
+    padding-right: 6px;
+    font-weight: 600;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    top: 0px;
+    padding: 1px 6px;
+    background-color: #F3F4F6;
+    color: #1E232A;
+}
+
+/* Buttons & ToolButtons */
+QPushButton, QToolButton {
+    background-color: #FFFFFF;
+    border: 1px solid #B8BFC8;
+    border-radius: 2px;
+    padding: 4px 8px;
+    color: #1E232A;
+    min-height: 22px;
+}
+
+QPushButton:hover, QToolButton:hover {
+    background-color: #EBF3FC;
+    border-color: #0066CC;
+}
+
+QPushButton:pressed, QToolButton:pressed {
+    background-color: #D6E6F7;
+    border-color: #0052A3;
+}
+
+QPushButton:checked, QToolButton:checked {
+    background-color: #D6E6F7;
+    border: 1px solid #0066CC;
+    color: #003D7A;
+    font-weight: 600;
+}
+
+QPushButton:disabled, QToolButton:disabled {
+    background-color: #ECEEF1;
+    border-color: #D0D5DC;
+    color: #8D96A5;
+}
+
+QPushButton#primaryActionButton {
+    background-color: #0066CC;
+    border: 1px solid #0052A3;
+    color: #FFFFFF;
+    font-weight: 600;
+}
+
+QPushButton#primaryActionButton:hover {
+    background-color: #0052A3;
+}
+
+/* Tab Widget (Right Inspector & Bottom Results) */
+QTabWidget::pane {
+    border: 1px solid #C4C9D0;
+    background-color: #F3F4F6;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background-color: #E2E5E9;
+    border: 1px solid #C4C9D0;
+    padding: 5px 8px;
+    margin-right: 1px;
+    color: #4F5865;
+    font-weight: 600;
+    font-size: 8.5pt;
+}
+
+QTabBar::tab:selected {
+    background-color: #F3F4F6;
+    border-bottom-color: #F3F4F6;
+    border-top: 2px solid #0066CC;
+    color: #0052A3;
+}
+
+QTabBar::tab:hover:!selected {
+    background-color: #ECEEF1;
+}
+
+/* Inputs, Combos, SpinBoxes */
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #FFFFFF;
+    border: 1px solid #B8BFC8;
+    border-radius: 2px;
+    padding: 3px 6px;
+    min-height: 22px;
+}
+
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border: 1px solid #0066CC;
+}
+
+/* CheckBoxes & Sliders */
+QCheckBox {
+    spacing: 6px;
+    min-height: 22px;
+    padding: 2px 0px;
+}
+
+QSlider {
+    min-height: 22px;
+}
+
+QSlider::groove:horizontal {
+    border: 1px solid #B8BFC8;
+    height: 6px;
+    background: #DFE3E8;
+    margin: 2px 0;
+    border-radius: 3px;
+}
+
+QSlider::handle:horizontal {
+    background: #0066CC;
+    border: 1px solid #0052A3;
+    width: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+}
+
+QSlider::handle:horizontal:hover {
+    background: #0052A3;
+}
+
+/* Tables (Measurement Results Panel) */
+QTableWidget, QTableView {
+    background-color: #FFFFFF;
+    alternate-background-color: #F7F8FA;
+    gridline-color: #DCE0E6;
+    border: 1px solid #C4C9D0;
+    selection-background-color: #D6E6F7;
+    selection-color: #003D7A;
+}
+
+QHeaderView::section {
+    background-color: #EAEDF1;
+    color: #1E232A;
+    font-weight: 600;
+    padding: 4px 6px;
+    border: none;
+    border-right: 1px solid #C4C9D0;
+    border-bottom: 1px solid #B8BFC8;
+}
+
+/* Splitters */
+QSplitter::handle {
+    background-color: #CFD4DC;
+}
+
+QSplitter::handle:horizontal {
+    width: 4px;
+}
+
+QSplitter::handle:vertical {
+    height: 4px;
+}
+
+QSplitter::handle:hover {
+    background-color: #0066CC;
+}
+
+/* Status Bar */
+QStatusBar {
+    background-color: #DFE3E8;
+    border-top: 1px solid #B8BFC8;
+    color: #1E232A;
+    min-height: 24px;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+QLabel#statusSegment {
+    padding: 1px 8px;
+    border-right: 1px solid #B8BFC8;
+    font-size: 8.5pt;
+}
+
+/* ScrollAreas */
+QScrollArea {
+    border: none;
+    background-color: transparent;
+}

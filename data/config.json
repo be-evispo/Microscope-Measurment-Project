@@ -1,0 +1,55 @@
+{
+  "default_unit": "mm",
+  "active_calibration_profile_id": "CAL-57BD24",
+  "operator_name": "",
+  "organization_name": "",
+  "recent_images": [
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-31\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-26\\test_image_controller_and_crop0\\saved_reticle.png",
+    "D:\\Microscope Measurment Project\\snapshot_20261113_133420.png",
+    "C:\\Users\\raiha\\Downloads\\ISM-PM200SB-3.jpg",
+    "C:\\Users\\raiha\\OneDrive\\Pictures\\2.0 Side View_2.jpg",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-22\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-21\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-20\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-18\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-17\\test_image_controller_and_crop0\\saved_reticle.png"
+  ],
+  "recent_projects": [],
+  "max_recent_items": 10,
+  "viewport": {
+    "show_crosshair": true,
+    "show_grid": false,
+    "show_rulers": true,
+    "show_scale_bar": true,
+    "grid_spacing_px": 50,
+    "antialiasing": true,
+    "default_overlay_color": "#00E5FF",
+    "line_width": 2,
+    "decimal_places": 2
+  },
+  "camera": {
+    "preferred_device_index": 0,
+    "preferred_backend": "AUTO",
+    "preferred_width": 1920,
+    "preferred_height": 1080,
+    "preferred_fps": 30
+  },
+  "window": {
+    "width": 1536,
+    "height": 841,
+    "maximized": false,
+    "results_panel_visible": true,
+    "left_toolbar_visible": true,
+    "right_toolbar_visible": true,
+    "main_splitter_sizes": [
+      284,
+      888,
+      348
+    ],
+    "center_vertical_splitter_sizes": [
+      523,
+      254
+    ]
+  }
+}
