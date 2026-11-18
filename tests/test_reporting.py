@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 from openpyxl import load_workbook
+import pytest
 from PySide6.QtWidgets import QApplication
 
 from app.configuration import ConfigurationManager
@@ -248,3 +249,121 @@ def test_report_dialog_and_reporting_controller_end_to_end(tmp_path: Path) -> No
     assert out_img.exists()
 
     win.close()
+
+
+def test_excel_and_pdf_export_edge_snapping_provenance_and_legacy_compatibility(
+    tmp_path: Path,
+) -> None:
+    """
+    Verify v1.1.1 Phase C:
+    - Excel export preserves 'Measurement Results' and 'Calibration & Metadata' and adds 'Snap Provenance'.
+    - Multi-vertex measurements preserve per-vertex confidence and coordinates.
+    - Legacy/un-snapped and partial-metadata records export cleanly without fabricating values.
+    - PDF export renders the Edge-Snapping Provenance table cleanly.
+    """
+    cal = CalibrationProfile(
+        profile_name="10x Stage",
+        reference_distance=1.0,
+        pixel_distance=100.0,
+        unit=MeasurementUnit.MILLIMETER,
+    )
+
+    # 1. Multi-vertex snapped measurement (2 vertices with distinct confidences)
+    m_snapped = MeasurementEngine.compute_measurement(
+        MeasurementToolType.DISTANCE,
+        [Point2D(100.372, 100.0), Point2D(200.415, 100.0)],
+        calibration_profile=cal,
+        label="Snapped Span",
+    )
+    m_snapped.parameters["edge_snapping"] = {
+        "snapping_enabled": True,
+        "algorithm": "scharr_parabolic_1d",
+        "algorithm_version": "1.1.0",
+        "points": [
+            {
+                "point_index": 0,
+                "original_x": 99.0,
+                "original_y": 100.0,
+                "refined_x": 100.372,
+                "refined_y": 100.0,
+                "snapping_enabled": True,
+                "snapping_accepted": True,
+                "snapping_confidence": 0.912,
+                "status": "SUCCESS",
+                "algorithm": "scharr_parabolic_1d",
+                "algorithm_version": "1.1.0",
+            },
+            {
+                "point_index": 1,
+                "original_x": 201.5,
+                "original_y": 100.0,
+                "refined_x": 200.415,
+                "refined_y": 100.0,
+                "snapping_enabled": True,
+                "snapping_accepted": True,
+                "snapping_confidence": 0.785,
+                "status": "SUCCESS",
+                "algorithm": "scharr_parabolic_1d",
+                "algorithm_version": "1.1.0",
+            },
+        ],
+    }
+
+    # 2. Legacy measurement without any edge_snapping metadata
+    m_legacy = MeasurementEngine.compute_measurement(
+        MeasurementToolType.POINT,
+        [Point2D(50.0, 60.0)],
+        calibration_profile=cal,
+        label="Legacy Point",
+    )
+
+    # 3. Partial metadata measurement (missing points list)
+    m_partial = MeasurementEngine.compute_measurement(
+        MeasurementToolType.POINT,
+        [Point2D(70.0, 80.0)],
+        calibration_profile=cal,
+        label="Partial Snap",
+    )
+    m_partial.parameters["edge_snapping"] = {
+        "snapping_enabled": True,
+        "algorithm": "sobel_parabolic_1d",
+    }
+
+    xlsx_path = ExcelExporter.export_workbook(
+        tmp_path / "provenance_test.xlsx",
+        [m_snapped, m_legacy, m_partial],
+        calibration_profile=cal,
+    )
+    wb = load_workbook(xlsx_path)
+    assert wb.sheetnames[:2] == ["Measurement Results", "Calibration & Metadata"]
+    assert "Snap Provenance" in wb.sheetnames
+
+    ws_snap = wb["Snap Provenance"]
+    # Row 2 & 3 -> m_snapped vertex 0 and vertex 1 with individual confidences
+    assert ws_snap.cell(row=2, column=1).value == m_snapped.measurement_id
+    assert ws_snap.cell(row=2, column=3).value == 0
+    assert ws_snap.cell(row=2, column=6).value == pytest.approx(0.912, abs=1e-4)
+    assert ws_snap.cell(row=3, column=3).value == 1
+    assert ws_snap.cell(row=3, column=6).value == pytest.approx(0.785, abs=1e-4)
+
+    # Row 4 -> legacy record
+    assert ws_snap.cell(row=4, column=1).value == m_legacy.measurement_id
+    assert ws_snap.cell(row=4, column=4).value == "No"
+    assert "Legacy" in str(ws_snap.cell(row=4, column=7).value)
+
+    # Row 5 -> partial metadata record
+    assert ws_snap.cell(row=5, column=1).value == m_partial.measurement_id
+    assert ws_snap.cell(row=5, column=11).value == "PARTIAL_METADATA"
+
+    # PDF export with mixed snapped, legacy, and partial records
+    img = np.full((300, 400, 3), 230, dtype=np.uint8)
+    pdf_path = PdfExporter.export_report(
+        tmp_path / "provenance_report.pdf",
+        [m_snapped, m_legacy, m_partial],
+        image_bgr=img,
+        calibration_profile=cal,
+    )
+    assert pdf_path.exists()
+    raw_pdf = pdf_path.read_bytes()
+    assert raw_pdf.startswith(b"%PDF-")
+    assert len(raw_pdf) > 2500

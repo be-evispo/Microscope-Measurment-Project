@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QDialog, QMessageBox, QWidget
 
 from app.configuration import ConfigurationManager
@@ -48,6 +48,8 @@ logger = logging.getLogger(__name__)
 class CalibrationController(QObject):
     """Coordinates reference calibration drawing, profile management, unit conversion, and validation."""
 
+    calibration_changed = Signal(object, object)
+
     def __init__(
         self,
         calibration_engine: CalibrationEngine,
@@ -78,6 +80,7 @@ class CalibrationController(QObject):
         self.db_manager = db_manager
 
         self._last_ref_points: tuple[Point2D, Point2D] | None = None
+        self._last_ref_snap_metadata: list[dict[str, object]] = []
         self._last_logged_version: int = 0
         self.magnifier_coordinator = CalibrationMagnifierCoordinator(
             viewport=self.viewport,
@@ -329,6 +332,12 @@ class CalibrationController(QObject):
 
         wd_val = float(self.right_toolbar.spn_working_distance_mm.value())
         working_distance_mm = wd_val if wd_val > 0.0 else None
+        ref_dims: dict[str, object] = {
+            "known_distance": ref_len,
+            "unit": unit.value,
+        }
+        if self._last_ref_snap_metadata:
+            ref_dims["edge_snapping"] = list(self._last_ref_snap_metadata)
 
         try:
             profile = self.calibration_engine.create_profile(
@@ -340,6 +349,7 @@ class CalibrationController(QObject):
                 camera_identifier=cam_id,
                 magnification=mag_str or "",
                 working_distance_mm=working_distance_mm,
+                reference_dimensions=ref_dims,
                 set_active=True,
             )
         except ValueError as exc:
@@ -470,6 +480,12 @@ class CalibrationController(QObject):
         )
         self.measurement_controller.refresh_views()
         self.refresh_calibration_ui()
+        valid_snap = (
+            self.calibration_engine.active_snapshot
+            if self.calibration_engine.is_calibration_valid
+            else None
+        )
+        self.calibration_changed.emit(valid_snap, target_unit)
 
     def refresh_calibration_ui(self) -> None:
         """Refresh Right Toolbar profile selector, scale factor, validity banner, and Status Bar."""

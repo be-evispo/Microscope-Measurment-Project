@@ -8,12 +8,15 @@ and context menu actions.
 
 from __future__ import annotations
 
+import copy
+from datetime import datetime, timezone
 import math
+import time
 
 import cv2
 import numpy as np
 import numpy.typing as npt
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -31,7 +34,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QMenu, QWidget
 
-from app.constants import MeasurementToolType, Palette
+from app.constants import MeasurementToolType, MeasurementUnit, Palette
 from core.calibration.calibration_models import CalibrationSnapshot
 from core.calibration.digital_reticle import (
     DigitalReticleConfig,
@@ -39,14 +42,65 @@ from core.calibration.digital_reticle import (
     ReticleSpacingMetrics,
 )
 from core.calibration.multi_reference_detector import generate_multi_reference_target_image
+from core.drafting_assistance import (
+    AcquiredGeometryReference,
+    ConstraintPipeline,
+    DraftingCommitAuditRecord,
+    DraftingPointResolution,
+    MeasurementPointAcquisitionMethod,
+    MeasurementPointProvenance,
+    ObjectSnapEngine,
+    OrthoAxis,
+    OrthoResult,
+    OrthoSettings,
+    ReferenceAcquisitionContext,
+    SnapCandidate,
+    SnapMode,
+    SnapResult,
+    SnapSettings,
+    TrackingAxis,
+    TrackingManager,
+    TrackingResult,
+    TrackingSettings,
+    WinningConstraint,
+    acquire_geometry_reference,
+    validate_uncommitted_reference,
+)
+from core.edge_detection.edge_snap_models import EdgeSnapResult, EdgeSnapStatus
+from core.geometry_overlay.annotation_geometry_generator import AnnotationGeometryGenerator
+from core.geometry_overlay.annotation_hit_tester import (
+    AnnotationHitTarget,
+    AnnotationHitTester,
+)
+from core.geometry_overlay.geometry_manager import GeometryManager
+from core.geometry_overlay.geometry_models import (
+    CircleGeometry,
+    GeometryDimension,
+    GeometryDimensionType,
+    GeometryObject,
+    GeometryType,
+    LineGeometry,
+    PointGeometry,
+    RectangleGeometry,
+)
 from core.measurement.coordinate_transform import CoordinateTransform, Point2D
 from core.measurement.geometry import (
     arc_metrics_from_three_points,
     circle_from_three_points,
+    euclidean_distance,
     parallel_line_distance,
 )
 from core.measurement.measurement_engine import MeasurementEngine
 from core.measurement.measurement_models import MeasurementRecord
+from ui.dimension_annotation_renderer import (
+    DimensionAnnotationRenderer,
+    PreparedDimensionAnnotation,
+    format_dimension_annotation_text,
+)
+from ui.geometry_overlay_renderer import GeometryOverlayRenderer, GeometryToolMode
+from ui.ortho_feedback_renderer import OrthoFeedbackRenderer
+from ui.snap_feedback_renderer import SnapFeedbackRenderer
+from ui.tracking_feedback_renderer import TrackingFeedbackRenderer
 
 TWO_POINT_TOOLS: frozenset[MeasurementToolType] = frozenset(
     {
@@ -166,10 +220,33 @@ def generate_reference_reticle_image(width: int = 1280, height: int = 800) -> np
     return img
 
 
+_DISTANCE_DISCRETE_SNAP_MODES: tuple[SnapMode, ...] = (
+    SnapMode.INTERSECTION,
+    SnapMode.ENDPOINT,
+    SnapMode.CENTER,
+    SnapMode.QUADRANT,
+    SnapMode.MIDPOINT,
+)
+_DISTANCE_REFERENCE_DEPENDENT_SNAP_MODES: frozenset[SnapMode] = frozenset(
+    {SnapMode.PERPENDICULAR, SnapMode.TANGENT}
+)
+_DISTANCE_ALL_SNAP_MODES: tuple[SnapMode, ...] = (
+    SnapMode.INTERSECTION,
+    SnapMode.ENDPOINT,
+    SnapMode.CENTER,
+    SnapMode.QUADRANT,
+    SnapMode.MIDPOINT,
+    SnapMode.PERPENDICULAR,
+    SnapMode.TANGENT,
+    SnapMode.NEAREST,
+)
+
+
 class MicroscopeViewport(QWidget):
     """Interactive microscope image viewport with exact coordinate mapping and overlay editing."""
 
     cursor_moved = Signal(object, object, str)
+    cursor_image_hovered = Signal(object)
     zoom_changed = Signal(float)
     image_loaded = Signal(int, int)
 
@@ -178,11 +255,32 @@ class MicroscopeViewport(QWidget):
     measurement_selected_in_viewport = Signal(object)
     drag_edit_started = Signal()
     vertex_dragged = Signal(str, int, object)
+    vertex_drag_completed = Signal(str, int, object)
     measurement_translated = Signal(str, float, float)
     delete_selected_requested = Signal()
     edit_label_requested = Signal(str)
     change_color_requested = Signal(str)
     toggle_visibility_requested = Signal(str)
+    accept_pending_snap_requested = Signal()
+    reject_pending_snap_requested = Signal()
+
+    # Phase 5B.2 Geometry Overlay interaction signals
+    geometry_tool_changed = Signal(object)
+    geometry_point_created = Signal(object)
+    geometry_line_created = Signal(object, object)
+    geometry_circle_created = Signal(object, float)
+    geometry_circle_points_created = Signal(object, object)
+    geometry_rectangle_created = Signal(object, float, float)
+    geometry_selected = Signal(object, bool)
+    geometry_move_completed = Signal(str, float, float)
+    geometry_resize_completed = Signal(str, int, object)
+    geometry_delete_requested = Signal(str)
+    geometry_delete_selected_requested = Signal()
+    annotation_selected = Signal(object)
+    annotation_drag_completed = Signal(str, str, float, float)
+    osnap_settings_changed = Signal(object)
+    ortho_settings_changed = Signal(object)
+    tracking_settings_changed = Signal(object)
 
     RULER_THICKNESS: int = 22
     HANDLE_RADIUS_PX: float = 4.5
@@ -197,7 +295,49 @@ class MicroscopeViewport(QWidget):
         self._image_bgr: npt.NDArray[np.uint8] | None = None
         self._qimage: QImage | None = None
         self._measurements: list[MeasurementRecord] = []
+        self._geometry_overlays: list[GeometryObject] = []
+        self._geometry_selected_ids: set[str] = set()
+        self._geometry_dimensions: list[GeometryDimension] = []
+        self._dimension_annotations: list[PreparedDimensionAnnotation] = []
+        self._suppressed_intrinsic_keys: set[tuple[str, GeometryDimensionType]] = set()
+        self._geometry_tool: GeometryToolMode = GeometryToolMode.NONE
+        self._geometry_manager_ref: GeometryManager | None = None
+        self._geometry_draft_points: list[Point2D] = []
+        self._geometry_dragging_vertex: tuple[str, int, GeometryObject] | None = None
+        self._geometry_dragging_body: tuple[str, Point2D, GeometryObject] | None = None
+        self._geometry_preview_override: GeometryObject | None = None
+        self._selected_annotation_id: str | None = None
+        self._annotation_dragging: tuple[str, str, Point2D, PreparedDimensionAnnotation] | None = None
+        self._annotation_preview_override: PreparedDimensionAnnotation | None = None
+        self._preview_ann_generator = AnnotationGeometryGenerator()
+        self._osnap_settings = SnapSettings()
+        self._active_snap_result: SnapResult | None = None
+        self._ortho_settings = OrthoSettings()
+        self._active_ortho_result: OrthoResult | None = None
+        self._tracking_settings = TrackingSettings()
+        self._tracking_manager = TrackingManager()
+        self._active_tracking_result: TrackingResult | None = None
+        self._active_tracking_image_id: str = ""
+        self._ost_hover_cursor_img: Point2D | None = None
+        self._ost_dwell_timer = QTimer(self)
+        self._ost_dwell_timer.setSingleShot(True)
+        self._ost_dwell_timer.timeout.connect(self._on_ost_dwell_timeout)
+        self._draft_point_resolutions: list[DraftingPointResolution] = []
+        self._last_commit_resolutions: tuple[DraftingPointResolution, ...] = ()
+        self._commit_audit_log: list[DraftingCommitAuditRecord] = []
+        self._pending_committed_geometry_id: str | None = None
+        self._pending_final_resolved_img: Point2D | None = None
+        self._pending_final_start_resolved_img: Point2D | None = None
+        self._edge_snap_enabled_provider: object | None = None
+        self._cursor_viewport_pos_f: QPointF | None = None
+        self._last_commit_used_osnap: bool = False
         self._measurement_engine_ref: MeasurementEngine | None = None
+        self._geometry_controller_ref: object | None = None
+        self._preview_calibration_provider: object | None = None
+        self._measurement_ref_context: ReferenceAcquisitionContext | None = None
+        self._measurement_draft_provenance: list[MeasurementPointProvenance] = []
+        self._last_measurement_commit_provenance: tuple[MeasurementPointProvenance, ...] = ()
+        self._pending_measurement_constraint_resolution: tuple[DraftingPointResolution, Point2D] | None = None
 
         self._active_tool: MeasurementToolType = MeasurementToolType.SELECT
         self._show_crosshair: bool = True
@@ -210,6 +350,10 @@ class MicroscopeViewport(QWidget):
         self._reticle_config: DigitalReticleConfig = DigitalReticleConfig()
         self._reticle_snapshot: CalibrationSnapshot | None = None
         self._reference_detection_markers: list[object] = []
+        self._edge_snap_interceptor: object | None = None
+        self._edge_snap_preview_result: EdgeSnapResult | None = None
+        self._edge_snap_is_pending: bool = False
+        self._edge_snap_show_search_region: bool = True
 
         # Phase 6: Temporary automatic detection preview overlays (separate from source image & confirmed measurements)
         self._edge_overlay_qimage: QImage | None = None
@@ -241,6 +385,33 @@ class MicroscopeViewport(QWidget):
     def bind_measurement_engine(self, engine: MeasurementEngine) -> None:
         """Attach MeasurementEngine reference for image-space hit-testing."""
         self._measurement_engine_ref = engine
+
+    def bind_geometry_manager(self, manager: GeometryManager | None) -> None:
+        """Attach GeometryManager reference for image-space geometry hit-testing."""
+        self._geometry_manager_ref = manager
+        self._ost_dwell_timer.stop()
+        self._ost_hover_cursor_img = None
+        self._tracking_manager.clear()
+        self._active_tracking_result = None
+
+    def bind_geometry_controller(self, controller: object | None) -> None:
+        """Attach GeometryController for read-only geometric reference acquisition."""
+        self._geometry_controller_ref = controller
+        self._measurement_ref_context = None
+        self._measurement_draft_provenance.clear()
+
+    def set_preview_calibration_provider(self, provider: object | None) -> None:
+        """Register callable `() -> tuple[CalibrationSnapshot | None, MeasurementUnit | None, bool]`."""
+        self._preview_calibration_provider = provider
+
+    @property
+    def last_measurement_commit_provenance(self) -> tuple[MeasurementPointProvenance, ...]:
+        """Return per-point provenance for the most recently committed measurement."""
+        return self._last_measurement_commit_provenance
+
+    def set_edge_snap_enabled_provider(self, provider: object | None) -> None:
+        """Register callable `() -> bool` reporting active Raster Edge Snap state."""
+        self._edge_snap_enabled_provider = provider
 
     @property
     def has_image(self) -> bool:
@@ -363,6 +534,37 @@ class MicroscopeViewport(QWidget):
         """Clear multi-reference detection overlays."""
         self._reference_detection_markers.clear()
         self.update()
+
+    def set_edge_snap_interceptor(self, callback: object | None) -> None:
+        """Register an optional callback `(tool, img_pt, draft_points) -> bool` for Sub-Pixel Edge Snapping."""
+        self._edge_snap_interceptor = callback
+
+    def set_edge_snap_preview(
+        self,
+        result: EdgeSnapResult | None,
+        *,
+        is_pending: bool = False,
+        show_search_region: bool = True,
+    ) -> None:
+        """Set or clear the non-destructive sub-pixel edge snap preview overlay."""
+        self._edge_snap_preview_result = result
+        self._edge_snap_is_pending = bool(is_pending and result is not None)
+        self._edge_snap_show_search_region = bool(show_search_region)
+        self.update()
+
+    def clear_edge_snap_preview(self) -> None:
+        """Clear any active or pending sub-pixel edge snap preview overlay."""
+        self._edge_snap_preview_result = None
+        self._edge_snap_is_pending = False
+        self.update()
+
+    @property
+    def edge_snap_preview_result(self) -> EdgeSnapResult | None:
+        return self._edge_snap_preview_result
+
+    @property
+    def has_pending_edge_snap(self) -> bool:
+        return self._edge_snap_is_pending and self._edge_snap_preview_result is not None
 
     def load_multi_reference_calibration_target(
         self,
@@ -493,21 +695,597 @@ class MicroscopeViewport(QWidget):
         """Set the active interactive cursor/measurement mode and clear unfinished drafts."""
         self._active_tool = tool
         self._draft_points.clear()
+        self._measurement_draft_provenance.clear()
+        self._pending_measurement_constraint_resolution = None
+        self._measurement_ref_context = None
+        self._active_snap_result = None
+        self._active_ortho_result = None
+        self._active_tracking_result = None
+        self._ost_dwell_timer.stop()
+        self._ost_hover_cursor_img = None
+        self._tracking_manager.clear()
         self._is_freehand_drawing = False
         self._dragging_vertex = None
         self._dragging_measurement_id = None
 
+        if (
+            tool not in (MeasurementToolType.SELECT, MeasurementToolType.PAN)
+            and self._geometry_tool != GeometryToolMode.NONE
+        ):
+            self._geometry_tool = GeometryToolMode.NONE
+            self.cancel_geometry_interaction()
+            self.geometry_tool_changed.emit(GeometryToolMode.NONE)
+
         if tool == MeasurementToolType.PAN:
             self.setCursor(Qt.CursorShape.OpenHandCursor)
-        elif tool == MeasurementToolType.SELECT:
+        elif tool == MeasurementToolType.SELECT and self._geometry_tool == GeometryToolMode.NONE:
             self.setCursor(Qt.CursorShape.ArrowCursor)
-        else:
+        elif self._geometry_tool == GeometryToolMode.NONE or self._geometry_tool != GeometryToolMode.SELECT:
             self.setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
         self.update()
 
+    @property
+    def geometry_tool(self) -> GeometryToolMode:
+        """Return currently active Geometry Overlay tool mode."""
+        return self._geometry_tool
+
+    def set_geometry_tool(self, mode: GeometryToolMode) -> None:
+        """Activate a Geometry Overlay tool mode (or NONE to deactivate)."""
+        self.cancel_active_draft()
+        self.cancel_geometry_interaction()
+        self._geometry_tool = mode
+        if mode != GeometryToolMode.NONE:
+            self._active_tool = MeasurementToolType.SELECT
+        if mode in (
+            GeometryToolMode.POINT,
+            GeometryToolMode.LINE,
+            GeometryToolMode.CIRCLE,
+            GeometryToolMode.RECTANGLE,
+        ):
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.geometry_tool_changed.emit(mode)
+        self.update()
+
+    def cancel_geometry_interaction(self) -> None:
+        """Cancel any in-progress geometry or annotation draft, move, or resize preview without committing."""
+        self._geometry_draft_points.clear()
+        self._draft_point_resolutions.clear()
+        self._geometry_dragging_vertex = None
+        self._geometry_dragging_body = None
+        self._geometry_preview_override = None
+        self._annotation_dragging = None
+        self._annotation_preview_override = None
+        self._active_snap_result = None
+        self._active_ortho_result = None
+        self._ost_dwell_timer.stop()
+        self._ost_hover_cursor_img = None
+        self._tracking_manager.clear()
+        self._active_tracking_result = None
+        self.update()
+
+    def _restore_tool_cursor(self) -> None:
+        """Restore the appropriate cursor for the currently active geometry or measurement tool."""
+        if self._is_geometry_creation_tool():
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        elif self._active_tool == MeasurementToolType.PAN:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+        elif (
+            self._geometry_tool == GeometryToolMode.NONE
+            and self._active_tool != MeasurementToolType.SELECT
+        ):
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def set_osnap_settings(self, settings: SnapSettings) -> None:
+        """Update Object Snap (OSNAP) settings used during geometry creation and measurement snapping."""
+        if settings == self._osnap_settings:
+            return
+        self._osnap_settings = settings
+        if not settings.enabled or (
+            self._active_snap_result is not None
+            and self._active_snap_result.snap_mode is not None
+            and not settings.is_mode_enabled(self._active_snap_result.snap_mode)
+        ):
+            self._active_snap_result = None
+        self.osnap_settings_changed.emit(settings)
+        self.update()
+
+    @property
+    def osnap_settings(self) -> SnapSettings:
+        return self._osnap_settings
+
+    @property
+    def active_snap_result(self) -> SnapResult | None:
+        return self._active_snap_result
+
+    def set_ortho_settings(self, settings: OrthoSettings) -> None:
+        """Update Ortho Tracking settings used during geometry creation."""
+        if settings == self._ortho_settings:
+            return
+        self._ortho_settings = settings
+        if not settings.enabled:
+            self._active_ortho_result = None
+        self.ortho_settings_changed.emit(settings)
+        self.update()
+
+    @property
+    def ortho_settings(self) -> OrthoSettings:
+        return self._ortho_settings
+
+    @property
+    def active_ortho_result(self) -> OrthoResult | None:
+        return self._active_ortho_result
+
+    def set_tracking_settings(self, settings: TrackingSettings) -> None:
+        """Update Object Snap Tracking (OST) settings used during geometry creation."""
+        if settings == self._tracking_settings:
+            return
+        self._tracking_settings = settings
+        if not settings.enabled:
+            self._ost_dwell_timer.stop()
+            self._ost_hover_cursor_img = None
+            self._tracking_manager.clear()
+            self._active_tracking_result = None
+        self.tracking_settings_changed.emit(settings)
+        self.update()
+
+    @property
+    def tracking_settings(self) -> TrackingSettings:
+        return self._tracking_settings
+
+    @property
+    def tracking_manager(self) -> TrackingManager:
+        return self._tracking_manager
+
+    @property
+    def active_tracking_result(self) -> TrackingResult | None:
+        return self._active_tracking_result
+
+    def set_active_tracking_image_id(self, image_id: str) -> None:
+        """Update active image ID and clear OST/measurement acquisition references if the image changed."""
+        if image_id != self._active_tracking_image_id:
+            self._active_tracking_image_id = image_id
+            self._ost_dwell_timer.stop()
+            self._ost_hover_cursor_img = None
+            self._tracking_manager.clear()
+            self._active_tracking_result = None
+            self._measurement_ref_context = None
+            if self._draft_points:
+                self.cancel_active_draft()
+
+    @property
+    def last_commit_used_osnap(self) -> bool:
+        return self._last_commit_used_osnap
+
+    @property
+    def last_commit_resolutions(self) -> tuple[DraftingPointResolution, ...]:
+        return self._last_commit_resolutions
+
+    @property
+    def last_commit_audit(self) -> DraftingCommitAuditRecord | None:
+        return self._commit_audit_log[-1] if self._commit_audit_log else None
+
+    @property
+    def commit_audit_log(self) -> tuple[DraftingCommitAuditRecord, ...]:
+        return tuple(self._commit_audit_log)
+
+    def clear_commit_audit_log(self) -> None:
+        self._commit_audit_log.clear()
+
+    def _record_commit_audit(
+        self,
+        res: DraftingPointResolution,
+        *,
+        start_res: DraftingPointResolution | None = None,
+    ) -> None:
+        edge_on = (
+            bool(self._edge_snap_enabled_provider())
+            if callable(self._edge_snap_enabled_provider)
+            else False
+        )
+        trk_ids: list[str] = []
+        if start_res is not None and start_res.tracking_result is not None and start_res.tracking_result.active:
+            trk_ids.extend(start_res.tracking_result.reference_ids)
+        if res.tracking_result is not None and res.tracking_result.active:
+            for tid in res.tracking_result.reference_ids:
+                if tid not in trk_ids:
+                    trk_ids.append(tid)
+        rec = DraftingCommitAuditRecord(
+            raw_cursor_img=res.original_position,
+            resolved_img=res.resolved_position,
+            winning_constraint=res.winning_constraint,
+            snap_mode=res.snap_result.snap_mode if res.snapped else None,
+            tracking_reference_ids=tuple(trk_ids),
+            active_geometry_tool=self._geometry_tool.value,
+            viewport_zoom=float(self.transform.zoom),
+            osnap_enabled=bool(self._osnap_settings.enabled),
+            ost_enabled=bool(self._tracking_settings.enabled),
+            ortho_enabled=bool(self._ortho_settings.enabled),
+            edge_snap_enabled=edge_on,
+            timestamp_utc=datetime.now(timezone.utc).isoformat(),
+            committed_geometry_id=self._pending_committed_geometry_id,
+            start_raw_cursor_img=start_res.original_position if start_res is not None else None,
+            start_resolved_img=start_res.resolved_position if start_res is not None else None,
+            start_winning_constraint=start_res.winning_constraint if start_res is not None else None,
+        )
+        self._pending_committed_geometry_id = None
+        if self._pending_final_resolved_img is not None:
+            rec = DraftingCommitAuditRecord(
+                raw_cursor_img=rec.raw_cursor_img,
+                resolved_img=self._pending_final_resolved_img,
+                winning_constraint=rec.winning_constraint,
+                snap_mode=rec.snap_mode,
+                tracking_reference_ids=rec.tracking_reference_ids,
+                active_geometry_tool=rec.active_geometry_tool,
+                viewport_zoom=rec.viewport_zoom,
+                osnap_enabled=rec.osnap_enabled,
+                ost_enabled=rec.ost_enabled,
+                ortho_enabled=rec.ortho_enabled,
+                edge_snap_enabled=rec.edge_snap_enabled,
+                timestamp_utc=rec.timestamp_utc,
+                committed_geometry_id=rec.committed_geometry_id,
+                start_raw_cursor_img=rec.start_raw_cursor_img,
+                start_resolved_img=self._pending_final_start_resolved_img or rec.start_resolved_img,
+                start_winning_constraint=rec.start_winning_constraint,
+            )
+            self._pending_final_resolved_img = None
+            self._pending_final_start_resolved_img = None
+        self._commit_audit_log.append(rec)
+
+    def notify_committed_geometry(
+        self,
+        geometry_id: str,
+        *,
+        final_resolved_img: Point2D | None = None,
+        final_start_resolved_img: Point2D | None = None,
+    ) -> None:
+        """Record the committed geometry ID and actual post-Edge-Snap coordinates for audit."""
+        self._pending_committed_geometry_id = geometry_id
+        self._pending_final_resolved_img = final_resolved_img
+        self._pending_final_start_resolved_img = final_start_resolved_img
+
+    def _on_ost_dwell_timeout(self) -> None:
+        if (
+            not (self._is_geometry_creation_tool() or self._is_measurement_snap_tool())
+            or not self._tracking_settings.enabled
+            or self._ost_hover_cursor_img is None
+        ):
+            return
+        self._tracking_manager.invalidate_stale(
+            self._geometry_overlays,
+            active_image_id=self._active_tracking_image_id or None,
+        )
+        pending = self._tracking_manager._hover_pending
+        if pending is None:
+            return
+        now_ms = max(
+            time.monotonic() * 1000.0,
+            float(pending[3]) + float(self._tracking_settings.dwell_ms),
+        )
+        acquired = self._tracking_manager.update_hover(
+            self._geometry_overlays,
+            self._ost_hover_cursor_img,
+            self.transform,
+            self._tracking_settings,
+            image_id=self._active_tracking_image_id,
+            now_ms=now_ms,
+        )
+        if acquired is not None:
+            if self._is_measurement_snap_tool():
+                self._resolve_measurement_constraints(self._ost_hover_cursor_img)
+            else:
+                self._resolve_drafting_point(self._ost_hover_cursor_img)
+            self.update()
+
+    def _is_geometry_creation_tool(self) -> bool:
+        return self._geometry_tool in (
+            GeometryToolMode.POINT,
+            GeometryToolMode.LINE,
+            GeometryToolMode.CIRCLE,
+            GeometryToolMode.RECTANGLE,
+        )
+
+    def _is_measurement_snap_tool(self) -> bool:
+        """Return True when the active tool is eligible for geometry reference snapping."""
+        return (
+            self._geometry_tool == GeometryToolMode.NONE
+            and self._active_tool
+            in (
+                MeasurementToolType.POINT,
+                MeasurementToolType.DISTANCE,
+                MeasurementToolType.HORIZONTAL_DISTANCE,
+                MeasurementToolType.VERTICAL_DISTANCE,
+                MeasurementToolType.RECTANGLE,
+                MeasurementToolType.ELLIPSE,
+                MeasurementToolType.CIRCLE_CENTER,
+                MeasurementToolType.RADIUS,
+                MeasurementToolType.DIAMETER,
+                MeasurementToolType.ANGLE,
+                MeasurementToolType.PARALLEL_LINE,
+            )
+        )
+
+    def _measurement_reference_point_and_index(self) -> tuple[Point2D | None, int | None]:
+        """Return (construction_reference_point, draft_point_index) for the next acquired point."""
+        if not self._draft_points:
+            return None, None
+        if self._active_tool in THREE_POINT_TOOLS:
+            ref_idx = len(self._draft_points) - 1
+            return self._draft_points[ref_idx], ref_idx
+        return self._draft_points[0], 0
+
+    def _resolve_measurement_constraints(
+        self, img_pt: Point2D
+    ) -> tuple[DraftingPointResolution, AcquiredGeometryReference | None]:
+        """Resolve discrete OSNAP > OST > Ortho > Raw via ConstraintPipeline for Distance."""
+        if not self._is_measurement_snap_tool():
+            self._active_snap_result = None
+            self._active_ortho_result = None
+            self._active_tracking_result = None
+            return (
+                DraftingPointResolution(
+                    original_position=img_pt,
+                    resolved_position=img_pt,
+                    snap_result=SnapResult.none(img_pt),
+                    ortho_result=OrthoResult.inactive(img_pt),
+                    tracking_result=None,
+                ),
+                None,
+            )
+
+        ref_pt, ref_idx = self._measurement_reference_point_and_index()
+        is_bbox_tool = self._active_tool in (
+            MeasurementToolType.RECTANGLE,
+            MeasurementToolType.ELLIPSE,
+        )
+        eligible_modes_set = frozenset(
+            m
+            for m in _DISTANCE_ALL_SNAP_MODES
+            if (ref_pt is not None or m not in _DISTANCE_REFERENCE_DEPENDENT_SNAP_MODES)
+            and not (is_bbox_tool and m == SnapMode.TANGENT)
+        )
+        allowed_modes = {
+            mode: (
+                mode in eligible_modes_set
+                and self._osnap_settings.is_mode_enabled(mode)
+            )
+            for mode in SnapMode
+        }
+        distance_osnap_enabled = bool(
+            self._osnap_settings.enabled and any(allowed_modes.values())
+        )
+        priority_order = tuple(
+            m for m in self._osnap_settings.priority_order if m in eligible_modes_set
+        ) or tuple(m for m in _DISTANCE_ALL_SNAP_MODES if m in eligible_modes_set)
+        distance_snap_settings = SnapSettings(
+            enabled=distance_osnap_enabled,
+            enabled_modes=allowed_modes,
+            tolerance_px=self._osnap_settings.tolerance_px,
+            priority_order=priority_order,
+            exclude_locked=self._osnap_settings.exclude_locked,
+        )
+
+        ctrl = self._geometry_controller_ref
+        eligible_geoms: list[GeometryObject] = []
+        active_img_id: str | None = None
+        if ctrl is not None:
+            active_img_id = getattr(ctrl, "active_image_id", None)
+            if isinstance(active_img_id, str) and active_img_id.strip():
+                if self._measurement_ref_context is None:
+                    if not self._draft_points:
+                        try:
+                            self._measurement_ref_context = ctrl.begin_reference_acquisition()  # type: ignore[attr-defined]
+                        except Exception:
+                            self._measurement_ref_context = None
+                if self._measurement_ref_context is not None and self._measurement_ref_context.is_valid:
+                    eligible_geoms = list(
+                        self._measurement_ref_context.list_eligible_geometries(
+                            exclude_locked=distance_snap_settings.exclude_locked,
+                        )
+                    )
+        else:
+            active_img_id = self._active_tracking_image_id or "VIEWPORT-ACTIVE-IMAGE"
+            eligible_geoms = [
+                g
+                for g in self._geometry_overlays
+                if g.visible and not (distance_snap_settings.exclude_locked and g.locked)
+            ]
+
+        forced_axis: OrthoAxis | None = None
+        if ref_pt is not None:
+            if self._active_tool == MeasurementToolType.HORIZONTAL_DISTANCE:
+                forced_axis = OrthoAxis.HORIZONTAL
+            elif self._active_tool == MeasurementToolType.VERTICAL_DISTANCE:
+                forced_axis = OrthoAxis.VERTICAL
+        allow_ortho = (ref_pt is not None) and (not is_bbox_tool)
+
+        res = ConstraintPipeline.resolve_point(
+            img_pt,
+            reference_point=ref_pt,
+            geometries=eligible_geoms,
+            transform=self.transform,
+            osnap_settings=distance_snap_settings,
+            ortho_settings=self._ortho_settings,
+            tracking_references=self._tracking_manager.references,
+            tracking_settings=self._tracking_settings,
+            allow_ortho=allow_ortho,
+            forced_ortho_axis=forced_axis,
+        )
+
+        self._active_snap_result = res.snap_result if res.snapped else None
+        self._active_tracking_result = (
+            res.tracking_result
+            if (res.tracked or (res.tracking_result is not None and res.tracking_result.suspended_by_osnap))
+            else None
+        )
+        self._active_ortho_result = (
+            res.ortho_result
+            if (res.ortho_applied or res.ortho_result.suspended_by_osnap)
+            else None
+        )
+
+        acq_ref: AcquiredGeometryReference | None = None
+        if (
+            res.winning_constraint == WinningConstraint.OSNAP
+            and res.snap_result.snapped
+            and res.snap_result.snap_mode in eligible_modes_set
+            and res.snap_result.geometry_id
+            and active_img_id
+        ):
+            src_geom = next(
+                (g for g in eligible_geoms if g.geometry_id == res.snap_result.geometry_id),
+                None,
+            )
+            if src_geom is not None:
+                cand = SnapCandidate(
+                    position=res.snap_result.resolved_position,
+                    snap_mode=res.snap_result.snap_mode,
+                    geometry_id=res.snap_result.geometry_id,
+                    distance_px=euclidean_distance(img_pt, res.snap_result.resolved_position),
+                    source_geometry_type=src_geom.geometry_type,
+                    metadata=res.snap_result.metadata,
+                )
+                extra_prov: dict[str, object] = {
+                    "raw_cursor_point": {"x": float(img_pt.x), "y": float(img_pt.y)},
+                    "distance_viewport_px": float(res.snap_result.distance_viewport_px),
+                    "measurement_tool": self._active_tool.value,
+                }
+                if res.snap_result.snap_mode in _DISTANCE_REFERENCE_DEPENDENT_SNAP_MODES and ref_pt is not None:
+                    extra_prov["construction_reference_point"] = {
+                        "x": float(ref_pt.x),
+                        "y": float(ref_pt.y),
+                    }
+                    if (
+                        ref_idx is not None
+                        and ref_idx < len(self._measurement_draft_provenance)
+                        and self._measurement_draft_provenance[ref_idx].source_geometry_id is not None
+                    ):
+                        extra_prov["construction_reference_geometry_id"] = (
+                            self._measurement_draft_provenance[ref_idx].source_geometry_id
+                        )
+                try:
+                    if ctrl is not None and self._measurement_ref_context is not None and self._measurement_ref_context.is_valid:
+                        acq_ref = self._measurement_ref_context.acquire_reference(
+                            cand,
+                            provenance=extra_prov,
+                        )
+                    elif ctrl is None:
+                        acq_ref = acquire_geometry_reference(
+                            cand,
+                            eligible_geoms,
+                            active_image_id=active_img_id,
+                            provenance=extra_prov,
+                        )
+                except Exception:
+                    acq_ref = None
+                    self._active_snap_result = None
+
+        return res, acq_ref
+
+    def _resolve_measurement_circle_center_snap(
+        self, img_pt: Point2D
+    ) -> tuple[SnapResult, AcquiredGeometryReference | None]:
+        """Resolve Circle CENTER OSNAP candidates for Distance measurements without mutating geometry."""
+        res, acq_ref = self._resolve_measurement_constraints(img_pt)
+        if acq_ref is not None and res.snap_result.snapped:
+            return res.snap_result, acq_ref
+        return SnapResult.none(img_pt), None
+
+    def _validate_pending_measurement_draft_references(self) -> bool:
+        """Verify all uncommitted geometry references in the current draft are still valid."""
+        if not self._measurement_draft_provenance:
+            return True
+        has_geom_ref = any(
+            p.acquisition_method == MeasurementPointAcquisitionMethod.GEOMETRY_REFERENCE
+            for p in self._measurement_draft_provenance
+        )
+        if not has_geom_ref:
+            return True
+
+        ctrl = self._geometry_controller_ref
+        if ctrl is not None:
+            if self._measurement_ref_context is None or not self._measurement_ref_context.is_valid:
+                return False
+            active_img_id = getattr(ctrl, "active_image_id", None)
+            live_geoms = self._measurement_ref_context.list_eligible_geometries()
+        else:
+            active_img_id = self._active_tracking_image_id or "VIEWPORT-ACTIVE-IMAGE"
+            live_geoms = self._geometry_overlays
+
+        for prov in self._measurement_draft_provenance:
+            if prov.acquisition_method == MeasurementPointAcquisitionMethod.GEOMETRY_REFERENCE:
+                if prov.geometry_reference is None:
+                    return False
+                if not validate_uncommitted_reference(
+                    prov.geometry_reference,
+                    live_geoms,
+                    active_image_id=active_img_id,
+                ):
+                    return False
+        return True
+
+    def _resolve_drafting_point(self, img_pt: Point2D) -> DraftingPointResolution:
+        ref_pt = self._geometry_draft_points[0] if self._geometry_draft_points else None
+        allow_ortho = (
+            self._geometry_tool in (GeometryToolMode.LINE, GeometryToolMode.CIRCLE)
+            and ref_pt is not None
+        )
+        if not self._is_geometry_creation_tool():
+            self._active_snap_result = None
+            self._active_ortho_result = None
+            self._active_tracking_result = None
+            return DraftingPointResolution(
+                original_position=img_pt,
+                resolved_position=img_pt,
+                snap_result=SnapResult.none(img_pt),
+                ortho_result=OrthoResult.inactive(img_pt),
+                tracking_result=None,
+            )
+        res = ConstraintPipeline.resolve_point(
+            img_pt,
+            reference_point=ref_pt,
+            geometries=self._geometry_overlays,
+            transform=self.transform,
+            osnap_settings=self._osnap_settings,
+            ortho_settings=self._ortho_settings,
+            tracking_references=self._tracking_manager.references,
+            tracking_settings=self._tracking_settings,
+            allow_ortho=allow_ortho,
+        )
+        self._active_snap_result = res.snap_result if res.snapped else None
+        self._active_tracking_result = (
+            res.tracking_result
+            if (res.tracked or (res.tracking_result is not None and res.tracking_result.suspended_by_osnap))
+            else None
+        )
+        self._active_ortho_result = (
+            res.ortho_result
+            if (res.ortho_applied or res.ortho_result.suspended_by_osnap)
+            else None
+        )
+        return res
+
+    def _resolve_osnap_point(self, img_pt: Point2D) -> tuple[Point2D, bool]:
+        res = self._resolve_drafting_point(img_pt)
+        return res.resolved_position, res.is_constrained
+
     def cancel_active_draft(self) -> None:
-        """Cancel any in-progress multi-point measurement draft."""
+        """Cancel any in-progress multi-point measurement draft and temporary drafting constraints."""
         self._draft_points.clear()
+        self._measurement_draft_provenance.clear()
+        self._pending_measurement_constraint_resolution = None
+        self._measurement_ref_context = None
+        self._active_snap_result = None
+        self._active_ortho_result = None
+        self._ost_dwell_timer.stop()
+        self._ost_hover_cursor_img = None
+        self._tracking_manager.clear()
+        self._active_tracking_result = None
         self._is_freehand_drawing = False
         self._dragging_vertex = None
         self._dragging_measurement_id = None
@@ -528,6 +1306,40 @@ class MicroscopeViewport(QWidget):
     def set_measurements(self, records: list[MeasurementRecord]) -> None:
         """Update measurement overlay list to render on top of the image."""
         self._measurements = list(records)
+        self.update()
+
+    def set_geometry_overlays(
+        self,
+        geometries: list[GeometryObject] | tuple[GeometryObject, ...],
+        selected_ids: list[str] | set[str] | tuple[str, ...] = (),
+        dimensions: list[GeometryDimension] | tuple[GeometryDimension, ...] = (),
+    ) -> None:
+        """Update read-only geometry overlay state to render over the source image."""
+        self._geometry_overlays = list(geometries)
+        self._geometry_selected_ids = set(selected_ids)
+        self._geometry_dimensions = list(dimensions)
+        self._tracking_manager.invalidate_stale(
+            self._geometry_overlays,
+            active_image_id=self._active_tracking_image_id or None,
+        )
+        self.update()
+
+    def set_dimension_annotations(
+        self,
+        annotations: list[PreparedDimensionAnnotation] | tuple[PreparedDimensionAnnotation, ...],
+        *,
+        selected_annotation_id: str | None = None,
+    ) -> None:
+        """Update prepared dimension annotation overlays and trigger repaint."""
+        self._dimension_annotations = list(annotations)
+        self._selected_annotation_id = selected_annotation_id
+        suppressed: set[tuple[str, GeometryDimensionType]] = set()
+        for item in self._dimension_annotations:
+            if item.annotation_visible and item.definition_visible:
+                ids = item.dimension.source_geometry_ids
+                if len(ids) == 1:
+                    suppressed.add((ids[0], item.dimension.dimension_type))
+        self._suppressed_intrinsic_keys = suppressed
         self.update()
 
     def set_image(self, image_bgr: npt.NDArray[np.uint8], fit: bool = True) -> None:
@@ -643,7 +1455,38 @@ class MicroscopeViewport(QWidget):
         self.update()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self.has_pending_edge_snap:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+                self.accept_pending_snap_requested.emit()
+                event.accept()
+                return
+            if event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Escape):
+                self.reject_pending_snap_requested.emit()
+                event.accept()
+                return
         if event.key() == Qt.Key.Key_Escape:
+            if (
+                self._annotation_dragging is not None
+                or self._geometry_draft_points
+                or self._geometry_dragging_vertex is not None
+                or self._geometry_dragging_body is not None
+                or self._tracking_manager.references
+                or self._ost_dwell_timer.isActive()
+            ):
+                self.cancel_geometry_interaction()
+                if self._draft_points:
+                    self.cancel_active_draft()
+                self._restore_tool_cursor()
+                event.accept()
+                return
+            if self._geometry_tool == GeometryToolMode.SELECT and self._selected_annotation_id is not None:
+                self.annotation_selected.emit(None)
+                event.accept()
+                return
+            if self._geometry_tool == GeometryToolMode.SELECT and self._geometry_selected_ids:
+                self.geometry_selected.emit(None, False)
+                event.accept()
+                return
             self.cancel_active_draft()
             event.accept()
             return
@@ -652,15 +1495,208 @@ class MicroscopeViewport(QWidget):
             event.accept()
             return
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            if self._geometry_tool != GeometryToolMode.NONE and self._geometry_selected_ids:
+                self.geometry_delete_selected_requested.emit()
+                event.accept()
+                return
             self.delete_selected_requested.emit()
             event.accept()
             return
         super().keyPressEvent(event)
 
+    def _active_measurement_image_id(self) -> str | None:
+        ctrl = self._geometry_controller_ref
+        if ctrl is not None:
+            active_id = getattr(ctrl, "active_image_id", None)
+            if isinstance(active_id, str) and active_id.strip():
+                return active_id
+        if self._active_tracking_image_id:
+            return self._active_tracking_image_id
+        return None
+
+    def _finalize_measurement_commit_state(self) -> None:
+        """Snapshot draft provenance and reset transient constraint/tracking state on commit."""
+        self._last_measurement_commit_provenance = tuple(self._measurement_draft_provenance)
+        self._draft_points.clear()
+        self._measurement_draft_provenance.clear()
+        self._pending_measurement_constraint_resolution = None
+        self._measurement_ref_context = None
+        self._active_snap_result = None
+        self._active_ortho_result = None
+        self._ost_dwell_timer.stop()
+        self._ost_hover_cursor_img = None
+        self._tracking_manager.clear()
+        self._active_tracking_result = None
+
+    def commit_resolved_point(self, img_pt: Point2D) -> bool:
+        """Append a resolved (raw, edge-snapped, or constraint-resolved) point into the active tool's draft."""
+        if self._is_measurement_snap_tool():
+            if self._draft_points and not self._validate_pending_measurement_draft_references():
+                self.cancel_active_draft()
+                return False
+            pt_idx = len(self._draft_points)
+            src_img_id = self._active_measurement_image_id()
+            pending_con = self._pending_measurement_constraint_resolution
+            self._pending_measurement_constraint_resolution = None
+
+            if pending_con is not None and len(self._measurement_draft_provenance) <= pt_idx:
+                con_res, raw_cursor_pt = pending_con
+                winner = con_res.winning_constraint
+                edge_res = self._edge_snap_preview_result
+                edge_refined = bool(
+                    edge_res is not None
+                    and edge_res.is_success
+                    and edge_res.refined_point == img_pt
+                    and img_pt != con_res.resolved_position
+                )
+                if winner in (WinningConstraint.OST_GUIDE, WinningConstraint.OST_INTERSECTION) and con_res.tracking_result is not None:
+                    if winner == WinningConstraint.OST_GUIDE and edge_refined:
+                        if con_res.tracking_result.axis == TrackingAxis.HORIZONTAL:
+                            img_pt = Point2D(img_pt.x, con_res.resolved_position.y)
+                        else:
+                            img_pt = Point2D(con_res.resolved_position.x, img_pt.y)
+                    trk_ref_ids = con_res.tracking_result.reference_ids
+                    trk_geom_ids = tuple(
+                        ref.geometry_id
+                        for ref in self._tracking_manager.references
+                        if ref.reference_id in trk_ref_ids
+                    )
+                    trk_refs_meta = [
+                        {
+                            "reference_id": ref.reference_id,
+                            "geometry_id": ref.geometry_id,
+                            "image_id": ref.image_id,
+                            "snap_mode": ref.snap_mode.value,
+                            "position": {"x": float(ref.position.x), "y": float(ref.position.y)},
+                        }
+                        for ref in self._tracking_manager.references
+                        if ref.reference_id in trk_ref_ids
+                    ]
+                    self._measurement_draft_provenance.append(
+                        MeasurementPointProvenance.from_tracking_constraint(
+                            point_index=pt_idx,
+                            raw_cursor_point=raw_cursor_pt,
+                            acquired_point=img_pt,
+                            winning_constraint=winner.value,
+                            tracking_reference_ids=trk_ref_ids,
+                            reference_geometry_ids=trk_geom_ids,
+                            source_image_id=src_img_id,
+                            metadata={
+                                "axis": con_res.tracking_result.axis.value if con_res.tracking_result.axis else None,
+                                "tracking_references": trk_refs_meta,
+                                "edge_snap_refined": edge_refined,
+                            },
+                        )
+                    )
+                elif winner == WinningConstraint.ORTHO:
+                    if edge_refined:
+                        if con_res.ortho_result.axis == OrthoAxis.HORIZONTAL:
+                            img_pt = Point2D(img_pt.x, con_res.resolved_position.y)
+                        else:
+                            img_pt = Point2D(con_res.resolved_position.x, img_pt.y)
+                    ref_pt = con_res.ortho_result.reference_point
+                    self._measurement_draft_provenance.append(
+                        MeasurementPointProvenance.from_ortho_constraint(
+                            point_index=pt_idx,
+                            raw_cursor_point=raw_cursor_pt,
+                            acquired_point=img_pt,
+                            source_image_id=src_img_id,
+                            metadata={
+                                "axis": con_res.ortho_result.axis.value if con_res.ortho_result.axis else None,
+                                "reference_point": (
+                                    {"x": float(ref_pt.x), "y": float(ref_pt.y)}
+                                    if ref_pt is not None
+                                    else None
+                                ),
+                                "edge_snap_refined": edge_refined,
+                            },
+                        )
+                    )
+
+            if len(self._measurement_draft_provenance) <= pt_idx:
+                edge_res = self._edge_snap_preview_result
+                if (
+                    edge_res is not None
+                    and edge_res.is_success
+                    and edge_res.refined_point == img_pt
+                ):
+                    self._measurement_draft_provenance.append(
+                        MeasurementPointProvenance.from_edge_snap(
+                            point_index=pt_idx,
+                            raw_cursor_point=edge_res.original_point,
+                            acquired_point=img_pt,
+                            source_image_id=src_img_id,
+                            metadata={"confidence": float(edge_res.confidence)},
+                        )
+                    )
+                else:
+                    self._measurement_draft_provenance.append(
+                        MeasurementPointProvenance.from_raw(
+                            point_index=pt_idx,
+                            raw_cursor_point=img_pt,
+                            acquired_point=img_pt,
+                            source_image_id=src_img_id,
+                        )
+                    )
+
+        if self._active_tool == MeasurementToolType.POINT:
+            self._finalize_measurement_commit_state()
+            self.measurement_points_completed.emit(self._active_tool, [img_pt])
+            self.update()
+            return True
+
+        if self._active_tool in TWO_POINT_TOOLS:
+            if not self._draft_points:
+                self._draft_points = [img_pt]
+            else:
+                p0 = self._draft_points[0]
+                if self._active_tool in (MeasurementToolType.RECTANGLE, MeasurementToolType.ELLIPSE):
+                    if abs(img_pt.x - p0.x) <= 1e-9 or abs(img_pt.y - p0.y) <= 1e-9:
+                        self.cancel_active_draft()
+                        return False
+                elif self._active_tool in (
+                    MeasurementToolType.CIRCLE_CENTER,
+                    MeasurementToolType.RADIUS,
+                    MeasurementToolType.DIAMETER,
+                ):
+                    if euclidean_distance(p0, img_pt) <= 1e-9:
+                        self.cancel_active_draft()
+                        return False
+                pts = [p0, img_pt]
+                self._finalize_measurement_commit_state()
+                self.measurement_points_completed.emit(self._active_tool, pts)
+            self.update()
+            return True
+
+        if self._active_tool in THREE_POINT_TOOLS:
+            self._draft_points.append(img_pt)
+            if len(self._draft_points) == 3:
+                pts = list(self._draft_points)
+                if self._active_tool == MeasurementToolType.ANGLE:
+                    if euclidean_distance(pts[0], pts[1]) <= 1e-9 or euclidean_distance(pts[1], pts[2]) <= 1e-9:
+                        self.cancel_active_draft()
+                        return False
+                elif self._active_tool == MeasurementToolType.PARALLEL_LINE:
+                    if euclidean_distance(pts[0], pts[1]) <= 1e-9:
+                        self.cancel_active_draft()
+                        return False
+                self._finalize_measurement_commit_state()
+                self.measurement_points_completed.emit(self._active_tool, pts)
+            self.update()
+            return True
+
+        if self._active_tool in MULTI_POINT_TOOLS:
+            self._draft_points.append(img_pt)
+            self.update()
+            return True
+
+        return False
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        pos = event.position().toPoint()
+        pos_f = event.position()
+        pos = pos_f.toPoint()
         self._press_viewport_pos = pos
-        img_pt = self.transform.viewport_to_image(pos.x(), pos.y())
+        img_pt = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
 
         # Middle mouse button or Pan tool initiates viewport pan
         if event.button() == Qt.MouseButton.MiddleButton or (
@@ -674,6 +1710,22 @@ class MicroscopeViewport(QWidget):
             return
 
         # Right-click finishes multi-point polyline/polygon draft if active
+        # Right-click cancels active geometry or annotation interaction or finishes multi-point measurement draft
+        if event.button() == Qt.MouseButton.RightButton and (
+            self._annotation_dragging is not None
+            or self._geometry_draft_points
+            or self._geometry_dragging_vertex is not None
+            or self._geometry_dragging_body is not None
+            or self._tracking_manager.references
+            or self._ost_dwell_timer.isActive()
+        ):
+            self.cancel_geometry_interaction()
+            if self._draft_points:
+                self.cancel_active_draft()
+            self._restore_tool_cursor()
+            event.accept()
+            return
+
         if event.button() == Qt.MouseButton.RightButton and self._draft_points:
             if self._active_tool in MULTI_POINT_TOOLS:
                 self._finish_multi_point_draft()
@@ -686,15 +1738,16 @@ class MicroscopeViewport(QWidget):
             super().mousePressEvent(event)
             return
 
-        # SELECT mode: hit-test vertices first, then measurement bodies
-        if self._active_tool == MeasurementToolType.SELECT:
-            self._handle_select_mouse_press(img_pt)
+        # Dedicated Geometry Overlay interaction mode (independent of MeasurementToolType)
+        if self._geometry_tool != GeometryToolMode.NONE:
+            is_multi = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            self._handle_geometry_mouse_press(img_pt, is_multi=is_multi)
             event.accept()
             return
 
-        # Interactive measurement creation tools
-        if self._active_tool == MeasurementToolType.POINT:
-            self.measurement_points_completed.emit(self._active_tool, [img_pt])
+        # SELECT mode: hit-test vertices first, then measurement bodies
+        if self._active_tool == MeasurementToolType.SELECT:
+            self._handle_select_mouse_press(img_pt)
             event.accept()
             return
 
@@ -705,44 +1758,79 @@ class MicroscopeViewport(QWidget):
             event.accept()
             return
 
-        if self._active_tool in TWO_POINT_TOOLS:
-            if not self._draft_points:
-                self._draft_points = [img_pt]
+        if self._is_measurement_snap_tool():
+            if self._draft_points and not self._validate_pending_measurement_draft_references():
+                self.cancel_active_draft()
+                event.accept()
+                return
+            con_res, acq_ref = self._resolve_measurement_constraints(img_pt)
+            if con_res.winning_constraint == WinningConstraint.OSNAP and acq_ref is not None:
+                self._measurement_draft_provenance.append(
+                    MeasurementPointProvenance.from_geometry_reference(
+                        point_index=len(self._draft_points),
+                        raw_cursor_point=img_pt,
+                        reference=acq_ref,
+                    )
+                )
+                if self.commit_resolved_point(acq_ref.acquired_point):
+                    event.accept()
+                    return
+            if con_res.winning_constraint == WinningConstraint.OST_INTERSECTION:
+                self._pending_measurement_constraint_resolution = (con_res, img_pt)
+                if self.commit_resolved_point(con_res.resolved_position):
+                    event.accept()
+                    return
+            if con_res.winning_constraint in (WinningConstraint.OST_GUIDE, WinningConstraint.ORTHO):
+                self._pending_measurement_constraint_resolution = (con_res, img_pt)
+                img_pt = con_res.resolved_position
             else:
-                pts = [self._draft_points[0], img_pt]
-                self._draft_points.clear()
-                self.measurement_points_completed.emit(self._active_tool, pts)
-            self.update()
-            event.accept()
-            return
+                self._pending_measurement_constraint_resolution = None
 
-        if self._active_tool in THREE_POINT_TOOLS:
-            self._draft_points.append(img_pt)
-            if len(self._draft_points) == 3:
-                pts = list(self._draft_points)
-                self._draft_points.clear()
-                self.measurement_points_completed.emit(self._active_tool, pts)
-            self.update()
-            event.accept()
-            return
+        # Delegate to Sub-Pixel Edge Snapping interceptor if registered and enabled for this click
+        if callable(self._edge_snap_interceptor):
+            handled = bool(
+                self._edge_snap_interceptor(self._active_tool, img_pt, list(self._draft_points))
+            )
+            if handled:
+                self.update()
+                event.accept()
+                return
 
-        if self._active_tool in MULTI_POINT_TOOLS:
-            self._draft_points.append(img_pt)
-            self.update()
+        if self.commit_resolved_point(img_pt):
             event.accept()
             return
 
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        current_pos = event.position().toPoint()
+        pos_f = event.position()
+        current_pos = pos_f.toPoint()
         self._cursor_viewport_pos = current_pos
-        img_pt = self.transform.viewport_to_image(current_pos.x(), current_pos.y())
+        self._cursor_viewport_pos_f = pos_f
+        img_pt = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
 
         if self._is_panning:
             delta = current_pos - self._last_mouse_pos
             self._last_mouse_pos = current_pos
             self.transform.pan_by(delta.x(), delta.y())
+            self._emit_cursor_coordinates(current_pos)
+            self.update()
+            return
+
+        if self._annotation_dragging is not None:
+            self._update_annotation_drag_preview(img_pt)
+            self._emit_cursor_coordinates(current_pos)
+            self.update()
+            return
+
+        if self._geometry_dragging_vertex is not None:
+            self._update_geometry_vertex_preview(img_pt)
+            self._emit_cursor_coordinates(current_pos)
+            self.update()
+            return
+
+        if self._geometry_dragging_body is not None:
+            self._update_geometry_body_preview(img_pt)
             self._emit_cursor_coordinates(current_pos)
             self.update()
             return
@@ -771,11 +1859,56 @@ class MicroscopeViewport(QWidget):
                 self._draft_points.append(img_pt)
 
         self._emit_cursor_coordinates(current_pos)
+        if self._is_geometry_creation_tool():
+            if self._tracking_settings.enabled:
+                self._ost_hover_cursor_img = img_pt
+                prev_pending = self._tracking_manager._hover_pending
+                self._tracking_manager.update_hover(
+                    self._geometry_overlays,
+                    img_pt,
+                    self.transform,
+                    self._tracking_settings,
+                    image_id=self._active_tracking_image_id,
+                )
+                new_pending = self._tracking_manager._hover_pending
+                if new_pending is None:
+                    self._ost_dwell_timer.stop()
+                elif prev_pending is None or new_pending[:3] != prev_pending[:3]:
+                    self._ost_dwell_timer.start(max(1, int(self._tracking_settings.dwell_ms)))
+            self._resolve_osnap_point(img_pt)
+        elif self._is_measurement_snap_tool():
+            if self._tracking_settings.enabled:
+                self._ost_hover_cursor_img = img_pt
+                prev_pending = self._tracking_manager._hover_pending
+                self._tracking_manager.update_hover(
+                    self._geometry_overlays,
+                    img_pt,
+                    self.transform,
+                    self._tracking_settings,
+                    image_id=self._active_tracking_image_id,
+                )
+                new_pending = self._tracking_manager._hover_pending
+                if new_pending is None:
+                    self._ost_dwell_timer.stop()
+                elif prev_pending is None or new_pending[:3] != prev_pending[:3]:
+                    self._ost_dwell_timer.start(max(1, int(self._tracking_settings.dwell_ms)))
+            self._resolve_measurement_constraints(img_pt)
+        elif (
+            self._active_snap_result is not None
+            or self._active_ortho_result is not None
+            or self._active_tracking_result is not None
+        ):
+            self._active_snap_result = None
+            self._active_ortho_result = None
+            self._active_tracking_result = None
+        if self._image_bgr is not None and not self._is_freehand_drawing:
+            self.cursor_image_hovered.emit(img_pt)
         self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        pos = event.position().toPoint()
-        img_pt = self.transform.viewport_to_image(pos.x(), pos.y())
+        pos_f = event.position()
+        pos = pos_f.toPoint()
+        img_pt = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
 
         if self._is_panning and event.button() in (
             Qt.MouseButton.MiddleButton,
@@ -787,11 +1920,72 @@ class MicroscopeViewport(QWidget):
             return
 
         if event.button() == Qt.MouseButton.LeftButton:
+            if self._annotation_dragging is not None:
+                pos_f = event.position()
+                img_pt_f = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
+                self._commit_annotation_drag(img_pt_f)
+                event.accept()
+                return
+
+            if self._geometry_dragging_vertex is not None or self._geometry_dragging_body is not None:
+                pos_f = event.position()
+                img_pt_f = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
+                self._commit_geometry_drag(img_pt_f)
+                event.accept()
+                return
+
+            if (
+                self._geometry_tool
+                in (GeometryToolMode.LINE, GeometryToolMode.CIRCLE, GeometryToolMode.RECTANGLE)
+                and len(self._geometry_draft_points) == 1
+                and self._press_viewport_pos is not None
+            ):
+                drag_dist = math.hypot(
+                    pos.x() - self._press_viewport_pos.x(),
+                    pos.y() - self._press_viewport_pos.y(),
+                )
+                if drag_dist > 6.0:
+                    pos_f = event.position()
+                    img_pt_f = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
+                    res_p1 = self._resolve_drafting_point(img_pt_f)
+                    res_p0 = (
+                        self._draft_point_resolutions[0]
+                        if self._draft_point_resolutions
+                        else res_p1
+                    )
+                    self._last_commit_resolutions = (res_p0, res_p1)
+                    self._last_commit_used_osnap = bool(
+                        res_p0.is_constrained or res_p1.is_constrained
+                    )
+                    committed = self._commit_two_point_geometry(
+                        self._geometry_draft_points[0], res_p1.resolved_position
+                    )
+                    if committed:
+                        self._record_commit_audit(res_p1, start_res=res_p0)
+                    self._geometry_draft_points.clear()
+                    self._draft_point_resolutions.clear()
+                    self._active_snap_result = None
+                    self._active_ortho_result = None
+                    self._ost_dwell_timer.stop()
+                    self._ost_hover_cursor_img = None
+                    self._tracking_manager.clear()
+                    self._active_tracking_result = None
+                    self.update()
+                    event.accept()
+                    return
+
             if self._dragging_vertex is not None or self._dragging_measurement_id is not None:
+                completed_vertex = self._dragging_vertex
+                pos_f = event.position()
+                img_pt_f = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
                 self._dragging_vertex = None
                 self._dragging_measurement_id = None
                 self._last_drag_img_pt = None
                 self.set_active_tool(self._active_tool)
+                if completed_vertex is not None:
+                    self.vertex_drag_completed.emit(
+                        completed_vertex[0], completed_vertex[1], img_pt_f
+                    )
                 event.accept()
                 return
 
@@ -818,10 +2012,44 @@ class MicroscopeViewport(QWidget):
                     pos.y() - self._press_viewport_pos.y(),
                 )
                 if drag_dist >= 6.0:
-                    pts = [self._draft_points[0], img_pt]
-                    self._draft_points.clear()
-                    self.measurement_points_completed.emit(self._active_tool, pts)
-                    self.update()
+                    if self._is_measurement_snap_tool():
+                        if not self._validate_pending_measurement_draft_references():
+                            self.cancel_active_draft()
+                            event.accept()
+                            return
+                        con_res, acq_ref = self._resolve_measurement_constraints(img_pt)
+                        if con_res.winning_constraint == WinningConstraint.OSNAP and acq_ref is not None:
+                            self._measurement_draft_provenance.append(
+                                MeasurementPointProvenance.from_geometry_reference(
+                                    point_index=len(self._draft_points),
+                                    raw_cursor_point=img_pt,
+                                    reference=acq_ref,
+                                )
+                            )
+                            self.commit_resolved_point(acq_ref.acquired_point)
+                            event.accept()
+                            return
+                        if con_res.winning_constraint == WinningConstraint.OST_INTERSECTION:
+                            self._pending_measurement_constraint_resolution = (con_res, img_pt)
+                            self.commit_resolved_point(con_res.resolved_position)
+                            event.accept()
+                            return
+                        if con_res.winning_constraint in (WinningConstraint.OST_GUIDE, WinningConstraint.ORTHO):
+                            self._pending_measurement_constraint_resolution = (con_res, img_pt)
+                            img_pt = con_res.resolved_position
+                        else:
+                            self._pending_measurement_constraint_resolution = None
+                    if callable(self._edge_snap_interceptor):
+                        handled = bool(
+                            self._edge_snap_interceptor(
+                                self._active_tool, img_pt, list(self._draft_points)
+                            )
+                        )
+                        if handled:
+                            self.update()
+                            event.accept()
+                            return
+                    self.commit_resolved_point(img_pt)
                     event.accept()
                     return
 
@@ -871,6 +2099,233 @@ class MicroscopeViewport(QWidget):
 
         self.measurement_selected_in_viewport.emit(None)
         self.update()
+
+    # ------------------------------------------------------------------
+    # Geometry Overlay Interactive Helpers (Phase 5B.2)
+    # ------------------------------------------------------------------
+
+    def _handle_geometry_mouse_press(self, img_pt: Point2D, *, is_multi: bool = False) -> None:
+        if self._geometry_tool == GeometryToolMode.POINT:
+            res = self._resolve_drafting_point(img_pt)
+            self._last_commit_resolutions = (res,)
+            self._last_commit_used_osnap = res.is_constrained
+            self.geometry_point_created.emit(res.resolved_position)
+            self._record_commit_audit(res)
+            self._ost_dwell_timer.stop()
+            self._ost_hover_cursor_img = None
+            self._tracking_manager.clear()
+            self._active_tracking_result = None
+            self.update()
+            return
+
+        if self._geometry_tool in (
+            GeometryToolMode.LINE,
+            GeometryToolMode.CIRCLE,
+            GeometryToolMode.RECTANGLE,
+        ):
+            res = self._resolve_drafting_point(img_pt)
+            if not self._geometry_draft_points:
+                self._geometry_draft_points = [res.resolved_position]
+                self._draft_point_resolutions = [res]
+                self._last_commit_used_osnap = res.is_constrained
+                self.update()
+            else:
+                p0 = self._geometry_draft_points[0]
+                res_p0 = (
+                    self._draft_point_resolutions[0]
+                    if self._draft_point_resolutions
+                    else res
+                )
+                self._geometry_draft_points.clear()
+                self._draft_point_resolutions.clear()
+                self._last_commit_resolutions = (res_p0, res)
+                self._last_commit_used_osnap = bool(res_p0.is_constrained or res.is_constrained)
+                committed = self._commit_two_point_geometry(p0, res.resolved_position)
+                if committed:
+                    self._record_commit_audit(res, start_res=res_p0)
+                self._active_snap_result = None
+                self._active_ortho_result = None
+                self._ost_dwell_timer.stop()
+                self._ost_hover_cursor_img = None
+                self._tracking_manager.clear()
+                self._active_tracking_result = None
+                self.update()
+            return
+
+        if self._geometry_tool == GeometryToolMode.SELECT:
+            if not is_multi and self._dimension_annotations:
+                ann_targets = [
+                    AnnotationHitTarget(
+                        generated=a.generated,
+                        definition_visible=a.definition_visible,
+                        annotation_visible=a.annotation_visible,
+                        label_text=format_dimension_annotation_text(a.dimension, self._decimal_places),
+                    )
+                    for a in self._dimension_annotations
+                ]
+                ann_hit = AnnotationHitTester.hit_test(
+                    img_pt, ann_targets, zoom=self.transform.zoom, tolerance_px=8.0
+                )
+                # Preserve vertex handle priority when user clicks directly on a geometry vertex
+                vhit_check = (
+                    self._geometry_manager_ref.hit_test_vertex(
+                        img_pt, self.transform.viewport_distance_to_image(8.0)
+                    )
+                    if self._geometry_manager_ref is not None
+                    else None
+                )
+                if ann_hit is not None and (
+                    ann_hit.hit_kind.value == "text_label" or vhit_check is None
+                ):
+                    self.annotation_selected.emit(ann_hit.annotation_id)
+                    orig_item = next(
+                        (
+                            a
+                            for a in self._dimension_annotations
+                            if a.generated.annotation_id == ann_hit.annotation_id
+                        ),
+                        None,
+                    )
+                    if orig_item is not None and not orig_item.is_locked:
+                        self._annotation_dragging = (
+                            ann_hit.annotation_id,
+                            ann_hit.hit_kind.value,
+                            img_pt,
+                            orig_item,
+                        )
+                        self.setCursor(Qt.CursorShape.SizeAllCursor)
+                    elif orig_item is not None and orig_item.is_locked:
+                        self.setCursor(Qt.CursorShape.ForbiddenCursor)
+                    self.update()
+                    return
+
+            if self._geometry_manager_ref is None:
+                return
+            tol_img = self.transform.viewport_distance_to_image(8.0)
+
+            vhit = self._geometry_manager_ref.hit_test_vertex(img_pt, tol_img)
+            if vhit is not None:
+                gid, h_idx = vhit
+                obj = self._geometry_manager_ref.get_geometry(gid)
+                self.geometry_selected.emit(gid, is_multi)
+                if not is_multi and not obj.locked:
+                    self._geometry_dragging_vertex = (gid, h_idx, copy.deepcopy(obj))
+                    self._geometry_preview_override = copy.deepcopy(obj)
+                    self.setCursor(Qt.CursorShape.CrossCursor)
+                self.update()
+                return
+
+            body_hit = self._geometry_manager_ref.hit_test(img_pt, tol_img)
+            if body_hit is not None:
+                self.geometry_selected.emit(body_hit.geometry_id, is_multi)
+                if not is_multi and not body_hit.locked:
+                    self._geometry_dragging_body = (
+                        body_hit.geometry_id,
+                        img_pt,
+                        copy.deepcopy(body_hit),
+                    )
+                    self._geometry_preview_override = copy.deepcopy(body_hit)
+                    self.setCursor(Qt.CursorShape.SizeAllCursor)
+                self.update()
+                return
+
+            if not is_multi:
+                self.geometry_selected.emit(None, False)
+                if self._selected_annotation_id is not None:
+                    self.annotation_selected.emit(None)
+            self.update()
+
+    def _commit_two_point_geometry(self, p0: Point2D, p1: Point2D) -> bool:
+        if self._geometry_tool == GeometryToolMode.LINE:
+            self.geometry_line_created.emit(p0, p1)
+            return True
+        if self._geometry_tool == GeometryToolMode.CIRCLE:
+            radius = math.hypot(p1.x - p0.x, p1.y - p0.y)
+            self.geometry_circle_created.emit(p0, radius)
+            self.geometry_circle_points_created.emit(p0, p1)
+            return True
+        if self._geometry_tool == GeometryToolMode.RECTANGLE:
+            left = min(p0.x, p1.x)
+            top = min(p0.y, p1.y)
+            width = abs(p1.x - p0.x)
+            height = abs(p1.y - p0.y)
+            if width <= 1e-9 or height <= 1e-9:
+                return False
+            self.geometry_rectangle_created.emit(Point2D(left, top), width, height)
+            return True
+        return False
+
+    def _update_geometry_vertex_preview(self, img_pt: Point2D) -> None:
+        if self._geometry_dragging_vertex is None:
+            return
+        gid, h_idx, orig = self._geometry_dragging_vertex
+        preview = copy.deepcopy(orig)
+        if isinstance(preview, PointGeometry) and h_idx == 0:
+            preview.position = img_pt
+        elif isinstance(preview, LineGeometry):
+            if h_idx == 0:
+                preview.start = img_pt
+            elif h_idx == 1:
+                preview.end = img_pt
+        elif isinstance(preview, CircleGeometry):
+            if h_idx == 0:
+                preview.center = img_pt
+            elif h_idx == 1:
+                preview.radius = math.hypot(img_pt.x - preview.center.x, img_pt.y - preview.center.y)
+        elif isinstance(preview, RectangleGeometry):
+            x0, y0 = orig.origin.x, orig.origin.y
+            x1, y1 = x0 + orig.width, y0 + orig.height
+            if h_idx == 0:
+                nx0, ny0, nx1, ny1 = img_pt.x, img_pt.y, x1, y1
+            elif h_idx == 1:
+                nx0, ny0, nx1, ny1 = x0, img_pt.y, img_pt.x, y1
+            elif h_idx == 2:
+                nx0, ny0, nx1, ny1 = x0, y0, img_pt.x, img_pt.y
+            else:
+                nx0, ny0, nx1, ny1 = img_pt.x, y0, x1, img_pt.y
+            preview.origin = Point2D(min(nx0, nx1), min(ny0, ny1))
+            preview.width = abs(nx1 - nx0)
+            preview.height = abs(ny1 - ny0)
+        self._geometry_preview_override = preview
+
+    def _update_geometry_body_preview(self, img_pt: Point2D) -> None:
+        if self._geometry_dragging_body is None:
+            return
+        _gid, start_pt, orig = self._geometry_dragging_body
+        dx = img_pt.x - start_pt.x
+        dy = img_pt.y - start_pt.y
+        preview = copy.deepcopy(orig)
+        if isinstance(preview, PointGeometry):
+            preview.position = Point2D(orig.position.x + dx, orig.position.y + dy)
+        elif isinstance(preview, LineGeometry):
+            preview.start = Point2D(orig.start.x + dx, orig.start.y + dy)
+            preview.end = Point2D(orig.end.x + dx, orig.end.y + dy)
+        elif isinstance(preview, CircleGeometry):
+            preview.center = Point2D(orig.center.x + dx, orig.center.y + dy)
+        elif isinstance(preview, RectangleGeometry):
+            preview.origin = Point2D(orig.origin.x + dx, orig.origin.y + dy)
+        self._geometry_preview_override = preview
+
+    def _commit_geometry_drag(self, img_pt: Point2D) -> None:
+        if self._geometry_dragging_vertex is not None:
+            gid, h_idx, _orig = self._geometry_dragging_vertex
+            self._geometry_dragging_vertex = None
+            self._geometry_preview_override = None
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.geometry_resize_completed.emit(gid, h_idx, img_pt)
+            self.update()
+            return
+
+        if self._geometry_dragging_body is not None:
+            gid, start_pt, _orig = self._geometry_dragging_body
+            dx = img_pt.x - start_pt.x
+            dy = img_pt.y - start_pt.y
+            self._geometry_dragging_body = None
+            self._geometry_preview_override = None
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+            if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+                self.geometry_move_completed.emit(gid, dx, dy)
+            self.update()
 
     def leaveEvent(self, event: object) -> None:
         self._cursor_viewport_pos = None
@@ -1018,14 +2473,17 @@ class MicroscopeViewport(QWidget):
                 viewport_dimensions=(self.width(), self.height()),
             )
 
-        # 3. Render confirmed measurement overlays, calibration reference line, and detection candidates
+        # 3. Render confirmed measurement overlays, geometry overlays, dimension annotations, calibration reference line, and detection candidates
         self._draw_measurement_overlays(painter)
+        self._draw_geometry_overlays(painter)
+        self._draw_dimension_annotations(painter)
         self._draw_calibration_reference_line(painter)
         self._draw_reference_detection_markers(painter)
         self._draw_detection_candidates(painter)
 
-        # 4. Render interactive temporary draft preview geometry
+        # 4. Render interactive temporary draft preview geometry and sub-pixel edge snap preview
         self._draw_draft_preview(painter)
+        self._draw_edge_snap_preview(painter)
 
         # 5. Render crosshair overlay
         if self._show_crosshair and self._cursor_viewport_pos is not None:
@@ -1082,15 +2540,158 @@ class MicroscopeViewport(QWidget):
             text = rec.formatted_overlay_summary(self._decimal_places)
             self._draw_label_badge(painter, anchor_vp, text, color, rec.selected)
 
+    def _draw_geometry_overlays(self, painter: QPainter) -> None:
+        geoms = self._geometry_overlays
+        if self._geometry_preview_override is not None:
+            ovr = self._geometry_preview_override
+            geoms = [ovr if g.geometry_id == ovr.geometry_id else g for g in geoms]
+        if geoms:
+            GeometryOverlayRenderer.render(
+                painter,
+                geometries=geoms,
+                selected_ids=self._geometry_selected_ids,
+                dimensions=self._geometry_dimensions,
+                transform=self.transform,
+                decimal_places=self._decimal_places,
+                suppressed_intrinsic_keys=self._suppressed_intrinsic_keys,
+            )
+        if self._geometry_tool != GeometryToolMode.NONE and self._geometry_draft_points:
+            if self._active_snap_result is not None and self._active_snap_result.snapped:
+                cursor_img = self._active_snap_result.resolved_position
+            elif self._active_tracking_result is not None and self._active_tracking_result.active:
+                cursor_img = self._active_tracking_result.resolved_position
+            elif self._active_ortho_result is not None and self._active_ortho_result.active:
+                cursor_img = self._active_ortho_result.constrained_position
+            elif self._cursor_viewport_pos_f is not None:
+                cursor_img = self.transform.viewport_to_image(
+                    self._cursor_viewport_pos_f.x(), self._cursor_viewport_pos_f.y()
+                )
+            elif self._cursor_viewport_pos is not None:
+                cursor_img = self.transform.viewport_to_image(
+                    self._cursor_viewport_pos.x(), self._cursor_viewport_pos.y()
+                )
+            else:
+                cursor_img = self._geometry_draft_points[-1]
+            GeometryOverlayRenderer.render_preview(
+                painter,
+                tool_mode=self._geometry_tool,
+                draft_points=self._geometry_draft_points,
+                cursor_img_pt=cursor_img,
+                transform=self.transform,
+            )
+        if (self._is_geometry_creation_tool() or self._is_measurement_snap_tool()) and self._tracking_settings.enabled:
+            TrackingFeedbackRenderer.render(
+                painter,
+                self._tracking_manager.references,
+                self._active_tracking_result,
+                self.transform,
+            )
+        if (self._is_geometry_creation_tool() or self._is_measurement_snap_tool()) and self._active_ortho_result is not None:
+            OrthoFeedbackRenderer.render(
+                painter,
+                self._active_ortho_result,
+                self.transform,
+                show_guide_line=self._ortho_settings.show_guide_line,
+            )
+        if (
+            (self._is_geometry_creation_tool() or self._is_measurement_snap_tool())
+            and self._active_snap_result is not None
+        ):
+            SnapFeedbackRenderer.render(painter, self._active_snap_result, self.transform)
+
+    def _draw_dimension_annotations(self, painter: QPainter) -> None:
+        if not self._dimension_annotations:
+            return
+        anns = self._dimension_annotations
+        if self._annotation_preview_override is not None:
+            ovr = self._annotation_preview_override
+            anns = [
+                ovr if a.generated.annotation_id == ovr.generated.annotation_id else a
+                for a in anns
+            ]
+        DimensionAnnotationRenderer.render(
+            painter,
+            anns,
+            self.transform,
+            decimal_places=self._decimal_places,
+        )
+
+    def _update_annotation_drag_preview(self, img_pt: Point2D) -> None:
+        if self._annotation_dragging is None or self._geometry_manager_ref is None:
+            return
+        ann_id, drag_kind, start_pt, orig_item = self._annotation_dragging
+        dx = img_pt.x - start_pt.x
+        dy = img_pt.y - start_pt.y
+        ann = self._geometry_manager_ref.get_annotation(ann_id)
+        defn = self._geometry_manager_ref.get_dimension_definition(ann.definition_id)
+        if drag_kind == "text_label":
+            ann.text_offset_x += dx
+            ann.text_offset_y += dy
+        else:
+            ann.offset_x += dx
+            ann.offset_y += dy
+        preview_gen = self._preview_ann_generator.generate(
+            self._geometry_manager_ref.list_geometries(include_hidden=True),
+            defn,
+            orig_item.dimension,
+            ann,
+        )
+        self._annotation_preview_override = PreparedDimensionAnnotation(
+            generated=preview_gen,
+            dimension=orig_item.dimension,
+            definition_visible=orig_item.definition_visible,
+            annotation_visible=orig_item.annotation_visible,
+            color=orig_item.color,
+            is_selected=True,
+            is_locked=orig_item.is_locked,
+        )
+
+    def _commit_annotation_drag(self, img_pt: Point2D) -> None:
+        if self._annotation_dragging is None:
+            return
+        ann_id, drag_kind, start_pt, _orig_item = self._annotation_dragging
+        dx = img_pt.x - start_pt.x
+        dy = img_pt.y - start_pt.y
+        self._annotation_dragging = None
+        self._annotation_preview_override = None
+        self.setCursor(Qt.CursorShape.ArrowCursor)
+        if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+            self.annotation_drag_completed.emit(ann_id, drag_kind, dx, dy)
+        self.update()
+
     def _draw_draft_preview(self, painter: QPainter) -> None:
         if not self._draft_points:
             return
         preview_pts = list(self._draft_points)
-        if self._cursor_viewport_pos is not None and not self._is_freehand_drawing:
-            cursor_img = self.transform.viewport_to_image(
-                self._cursor_viewport_pos.x(), self._cursor_viewport_pos.y()
-            )
-            preview_pts.append(cursor_img)
+        if not self._is_freehand_drawing:
+            if (
+                self._is_measurement_snap_tool()
+                and self._active_snap_result is not None
+                and self._active_snap_result.snapped
+            ):
+                preview_pts.append(self._active_snap_result.resolved_position)
+            elif (
+                self._is_measurement_snap_tool()
+                and self._active_tracking_result is not None
+                and self._active_tracking_result.active
+            ):
+                preview_pts.append(self._active_tracking_result.resolved_position)
+            elif (
+                self._is_measurement_snap_tool()
+                and self._active_ortho_result is not None
+                and self._active_ortho_result.active
+            ):
+                preview_pts.append(self._active_ortho_result.constrained_position)
+            elif self._cursor_viewport_pos_f is not None:
+                cursor_img = self.transform.viewport_to_image(
+                    self._cursor_viewport_pos_f.x(), self._cursor_viewport_pos_f.y()
+                )
+                preview_pts.append(cursor_img)
+            elif self._cursor_viewport_pos is not None:
+                cursor_img = self.transform.viewport_to_image(
+                    self._cursor_viewport_pos.x(), self._cursor_viewport_pos.y()
+                )
+                preview_pts.append(cursor_img)
 
         is_cal = self._active_tool == MeasurementToolType.CALIBRATE
         preview_color = QColor(Palette.OVERLAY_CALIBRATION if is_cal else Palette.OVERLAY_PREVIEW)
@@ -1106,10 +2707,21 @@ class MicroscopeViewport(QWidget):
 
         # Render live numerical preview badge if enough points exist to evaluate
         try:
+            cal_snap: CalibrationSnapshot | None = None
+            target_unit: MeasurementUnit | None = None
+            if not is_cal and callable(self._preview_calibration_provider):
+                prov_res = self._preview_calibration_provider()
+                if isinstance(prov_res, tuple) and len(prov_res) == 3:
+                    p_snap, p_unit, p_valid = prov_res
+                    if p_valid and isinstance(p_snap, CalibrationSnapshot) and p_snap.is_valid:
+                        cal_snap = p_snap
+                        target_unit = p_unit
             temp_rec = MeasurementEngine.compute_measurement(
                 render_type,
                 preview_pts,
                 label="Cal Ref" if is_cal else "Preview",
+                calibration_snapshot=cal_snap,
+                target_unit=target_unit,
             )
             anchor_vp = self._compute_label_anchor_viewport(render_type, preview_pts)
             self._draw_label_badge(
@@ -1121,6 +2733,89 @@ class MicroscopeViewport(QWidget):
             )
         except Exception:
             pass
+
+    def _draw_edge_snap_preview(self, painter: QPainter) -> None:
+        """Render non-destructive sub-pixel edge snap markers (Original Click, Refined Point, Search Region)."""
+        res = self._edge_snap_preview_result
+        if res is None:
+            return
+
+        orig_vp = self.transform.image_to_viewport(res.original_point.x, res.original_point.y)
+        ref_vp = self.transform.image_to_viewport(res.refined_point.x, res.refined_point.y)
+        radius_vp = max(
+            8.0,
+            self.transform.image_distance_to_viewport(float(res.search_radius_px)),
+        )
+
+        c_orig = QColor("#F59E0B")  # Amber for original manual click
+        c_ref = QColor("#10B981") if res.status == EdgeSnapStatus.SUCCESS else QColor("#EF4444")
+
+        painter.save()
+
+        # 1. Optional Search Region Outline (dashed circle around original click)
+        if self._edge_snap_show_search_region:
+            region_pen = QPen(QColor(0, 229, 255, 150), 1.2, Qt.PenStyle.DashLine)
+            painter.setPen(region_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(QPointF(orig_vp.x, orig_vp.y), radius_vp, radius_vp)
+
+        # 2. Displacement line between original click and refined coordinate
+        if res.status == EdgeSnapStatus.SUCCESS:
+            vec_pen = QPen(c_ref, 1.5, Qt.PenStyle.DotLine)
+            painter.setPen(vec_pen)
+            painter.drawLine(QPointF(orig_vp.x, orig_vp.y), QPointF(ref_vp.x, ref_vp.y))
+
+        # 3. Original Click Crosshair
+        orig_pen = QPen(c_orig, 1.6, Qt.PenStyle.SolidLine)
+        painter.setPen(orig_pen)
+        arm = 6.0
+        painter.drawLine(
+            QPointF(orig_vp.x - arm, orig_vp.y),
+            QPointF(orig_vp.x + arm, orig_vp.y),
+        )
+        painter.drawLine(
+            QPointF(orig_vp.x, orig_vp.y - arm),
+            QPointF(orig_vp.x, orig_vp.y + arm),
+        )
+
+        # 4. Refined Coordinate Highlighted Diamond + Center Dot
+        ref_pen = QPen(QColor("#FFFFFF"), 1.3)
+        painter.setPen(ref_pen)
+        painter.setBrush(c_ref)
+        d = 5.5
+        diamond = QPolygonF(
+            [
+                QPointF(ref_vp.x, ref_vp.y - d),
+                QPointF(ref_vp.x + d, ref_vp.y),
+                QPointF(ref_vp.x, ref_vp.y + d),
+                QPointF(ref_vp.x - d, ref_vp.y),
+            ]
+        )
+        painter.drawPolygon(diamond)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+        # 5. Confidence & Coordinate Badge
+        if res.status == EdgeSnapStatus.SUCCESS:
+            hint = " [Enter=Accept, Backspace=Orig]" if self._edge_snap_is_pending else ""
+            badge_text = (
+                f"Snap ({res.refined_point.x:.3f}, {res.refined_point.y:.3f}) | "
+                f"Conf {res.confidence * 100.0:.0f}%{hint}"
+            )
+        else:
+            hint = " [Click Accept Orig]" if self._edge_snap_is_pending else ""
+            badge_text = (
+                f"Snap {res.status.value}: Kept ({res.original_point.x:.2f}, "
+                f"{res.original_point.y:.2f}){hint}"
+            )
+
+        self._draw_label_badge(
+            painter,
+            Point2D(ref_vp.x + 8.0, ref_vp.y - 10.0),
+            badge_text,
+            c_ref,
+            is_selected=self._edge_snap_is_pending,
+        )
+        painter.restore()
 
     def _draw_calibration_reference_line(self, painter: QPainter) -> None:
         if self._calibration_reference_line is None:

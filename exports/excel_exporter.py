@@ -174,6 +174,16 @@ class ExcelExporter:
             ("Total Measurements", len(measurements)),
             ("Calibrated Measurements", sum(1 for m in measurements if m.is_calibrated)),
             ("Automated CV Measurements", sum(1 for m in measurements if m.is_automated)),
+            (
+                "Edge-Snapped Measurements",
+                sum(
+                    1
+                    for m in measurements
+                    if isinstance(m.parameters, dict)
+                    and isinstance(m.parameters.get("edge_snapping"), dict)
+                    and bool(m.parameters["edge_snapping"].get("snapping_enabled", False))
+                ),
+            ),
         ]
         if image_metadata is not None:
             meta_pairs.extend(
@@ -209,8 +219,140 @@ class ExcelExporter:
             c1.border = cell_border
             c2.border = cell_border
 
-        # Auto-fit columns on both sheets
-        for sheet in (ws_meas, ws_meta):
+        # 6. Sheet 3: Sub-Pixel Edge-Snapping Provenance (v1.1.1)
+        ws_snap = wb.create_sheet(title="Snap Provenance")
+        snap_headers = [
+            "Measurement ID",
+            "Measurement Type",
+            "Vertex Index",
+            "Snap Enabled",
+            "Snap Accepted",
+            "Snap Confidence",
+            "Original Coordinates",
+            "Refined Coordinates",
+            "Algorithm",
+            "Algorithm Version",
+            "Status",
+        ]
+        for col_idx, col_name in enumerate(snap_headers, start=1):
+            c = ws_snap.cell(row=1, column=col_idx, value=col_name)
+            c.font = header_font
+            c.fill = header_fill
+            c.alignment = Alignment(horizontal="center", vertical="center")
+            c.border = cell_border
+        ws_snap.row_dimensions[1].height = 22
+
+        snap_row_idx = 2
+        for rec in measurements:
+            mtype_str = rec.measurement_type.value.replace("_", " ").title()
+            params = rec.parameters if isinstance(rec.parameters, dict) else {}
+            es_data = params.get("edge_snapping")
+
+            if not isinstance(es_data, dict):
+                row_vals: list[object] = [
+                    rec.measurement_id,
+                    mtype_str,
+                    "All",
+                    "No",
+                    "N/A",
+                    "N/A",
+                    "Unavailable (Manual / Legacy)",
+                    "N/A",
+                    "None",
+                    "N/A",
+                    "NOT_SNAPPED",
+                ]
+                for c_idx, val in enumerate(row_vals, start=1):
+                    cell = ws_snap.cell(row=snap_row_idx, column=c_idx, value=val)
+                    cell.font = body_font
+                    cell.border = cell_border
+                snap_row_idx += 1
+                continue
+
+            top_enabled = bool(es_data.get("snapping_enabled", False))
+            top_algo = str(es_data.get("algorithm") or "Unavailable")
+            top_ver = str(es_data.get("algorithm_version") or "Unavailable")
+            pts_meta = es_data.get("points")
+
+            if not isinstance(pts_meta, list) or not pts_meta:
+                row_vals = [
+                    rec.measurement_id,
+                    mtype_str,
+                    "N/A",
+                    "Yes" if top_enabled else "No",
+                    "Unavailable",
+                    "Unavailable",
+                    "Unavailable",
+                    "Unavailable",
+                    top_algo,
+                    top_ver,
+                    "PARTIAL_METADATA",
+                ]
+                for c_idx, val in enumerate(row_vals, start=1):
+                    cell = ws_snap.cell(row=snap_row_idx, column=c_idx, value=val)
+                    cell.font = body_font
+                    cell.border = cell_border
+                snap_row_idx += 1
+                continue
+
+            for pt_item in pts_meta:
+                if not isinstance(pt_item, dict):
+                    continue
+                v_idx = pt_item.get("point_index", "?")
+                pt_enabled = bool(pt_item.get("snapping_enabled", top_enabled))
+                pt_accepted = pt_item.get("snapping_accepted")
+                pt_conf = pt_item.get("snapping_confidence")
+                ox = pt_item.get("original_x")
+                oy = pt_item.get("original_y")
+                rx = pt_item.get("refined_x")
+                ry = pt_item.get("refined_y")
+                pt_algo = str(pt_item.get("algorithm") or top_algo)
+                pt_ver = str(pt_item.get("algorithm_version") or top_ver)
+                pt_status = str(pt_item.get("status") or "UNKNOWN")
+
+                orig_str = (
+                    f"({float(ox):.3f}, {float(oy):.3f})"
+                    if isinstance(ox, (int, float)) and isinstance(oy, (int, float))
+                    else "Unavailable"
+                )
+                ref_str = (
+                    f"({float(rx):.3f}, {float(ry):.3f})"
+                    if isinstance(rx, (int, float)) and isinstance(ry, (int, float))
+                    else "Unavailable"
+                )
+                conf_val: object = (
+                    round(float(pt_conf), 4) if isinstance(pt_conf, (int, float)) else "Unavailable"
+                )
+                acc_str = (
+                    "Yes"
+                    if pt_accepted is True
+                    else ("No" if pt_accepted is False else "Unavailable")
+                )
+
+                row_vals = [
+                    rec.measurement_id,
+                    mtype_str,
+                    v_idx,
+                    "Yes" if pt_enabled else "No",
+                    acc_str,
+                    conf_val,
+                    orig_str,
+                    ref_str,
+                    pt_algo,
+                    pt_ver,
+                    pt_status,
+                ]
+                for c_idx, val in enumerate(row_vals, start=1):
+                    cell = ws_snap.cell(row=snap_row_idx, column=c_idx, value=val)
+                    cell.font = body_font
+                    cell.border = cell_border
+                    if c_idx == 6 and isinstance(val, float):
+                        cell.number_format = "0.000"
+                        cell.alignment = Alignment(horizontal="right", vertical="center")
+                snap_row_idx += 1
+
+        # Auto-fit columns on all sheets
+        for sheet in (ws_meas, ws_meta, ws_snap):
             for col_cells in sheet.columns:
                 max_len = 12
                 col_letter = get_column_letter(col_cells[0].column or 1)

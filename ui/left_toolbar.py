@@ -6,26 +6,35 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFormLayout,
     QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
     QSlider,
     QSpinBox,
+    QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from app.constants import CameraState, MeasurementToolType
 from core.camera.camera_device import COMMON_MICROSCOPE_RESOLUTIONS, CameraDeviceInfo
 from core.camera.camera_settings import CameraBackend
+from core.drafting_assistance.ortho_settings import OrthoSettings
+from core.drafting_assistance.snap_models import SnapMode
+from core.drafting_assistance.snap_settings import SnapSettings
+from core.drafting_assistance.tracking_settings import TrackingSettings
 from core.imaging.image_processor import ImageProcessingParameters
 from resources.icons.icon_factory import get_icon
+from ui.geometry_overlay_renderer import GeometryToolMode
 
 
 class LeftToolbarPanel(QWidget):
@@ -44,6 +53,10 @@ class LeftToolbarPanel(QWidget):
 
     # Viewport & Navigation signals
     tool_selected = Signal(MeasurementToolType)
+    geometry_tool_selected = Signal(object)
+    osnap_settings_changed = Signal(object)
+    ortho_settings_changed = Signal(object)
+    ost_settings_changed = Signal(object)
     zoom_in_requested = Signal()
     zoom_out_requested = Signal()
     zoom_fit_requested = Signal()
@@ -79,6 +92,12 @@ class LeftToolbarPanel(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self._is_connected: bool = False
         self._is_streaming: bool = False
+        self._updating_osnap_ui: bool = False
+        self._osnap_settings: SnapSettings = SnapSettings()
+        self._updating_ortho_ui: bool = False
+        self._ortho_settings: OrthoSettings = OrthoSettings()
+        self._updating_ost_ui: bool = False
+        self._tracking_settings: TrackingSettings = TrackingSettings()
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -98,6 +117,7 @@ class LeftToolbarPanel(QWidget):
 
         layout.addWidget(self._build_camera_group())
         layout.addWidget(self._build_viewport_group())
+        layout.addWidget(self._build_geometry_overlay_group())
         layout.addWidget(self._build_image_ops_group())
         layout.addWidget(self._build_image_adjustments_group())
         layout.addStretch(1)
@@ -284,6 +304,253 @@ class LeftToolbarPanel(QWidget):
         grid.addWidget(self.btn_rulers, 4, 0, 1, 2)
 
         return group
+
+    def _build_geometry_overlay_group(self) -> QFrame:
+        panel = QFrame()
+        panel.setFrameShape(QFrame.Shape.StyledPanel)
+        panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        vbox = QVBoxLayout(panel)
+        vbox.setContentsMargins(10, 8, 10, 10)
+        vbox.setSpacing(6)
+
+        hdr = QLabel("Geometry Overlay")
+        hdr.setStyleSheet("font-weight: 600; color: #D0D7DE;")
+        vbox.addWidget(hdr)
+
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        vbox.addLayout(grid)
+
+        self._geometry_buttons: dict[GeometryToolMode, QPushButton] = {}
+
+        specs = [
+            (GeometryToolMode.SELECT, "Select", 0, 0),
+            (GeometryToolMode.POINT, "Point", 0, 1),
+            (GeometryToolMode.LINE, "Line", 1, 0),
+            (GeometryToolMode.CIRCLE, "Circle", 1, 1),
+            (GeometryToolMode.RECTANGLE, "Rectangle", 2, 0),
+        ]
+        for mode, label, row, col in specs:
+            btn = self._style_button(QPushButton(label))
+            btn.setCheckable(True)
+            btn.setToolTip(f"Geometry Overlay: {label}")
+            btn.clicked.connect(
+                lambda checked=False, m=mode: self._on_geometry_btn_clicked(m, checked)
+            )
+            self._geometry_buttons[mode] = btn
+            grid.addWidget(btn, row, col)
+
+        osnap_row = QHBoxLayout()
+        osnap_row.setContentsMargins(0, 4, 0, 0)
+        osnap_row.setSpacing(6)
+
+        self.btn_osnap_toggle = self._style_button(QPushButton("OSNAP: ON"))
+        self.btn_osnap_toggle.setCheckable(True)
+        self.btn_osnap_toggle.setChecked(True)
+        self.btn_osnap_toggle.setToolTip(
+            "Toggle CAD Object Snap (Endpoint, Midpoint, Center, Intersection, etc.). "
+            "Independent from Sub-Pixel Edge Snapping."
+        )
+        self.btn_osnap_toggle.toggled.connect(self._on_osnap_global_toggled)
+
+        self.btn_osnap_modes = QToolButton()
+        self.btn_osnap_modes.setText("Modes ▾")
+        self.btn_osnap_modes.setMinimumHeight(28)
+        self.btn_osnap_modes.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.btn_osnap_modes.setToolTip("Configure individual OSNAP modes and tolerance")
+
+        self.osnap_menu = QMenu(self.btn_osnap_modes)
+        popup_widget = QWidget(self.osnap_menu)
+        popup_layout = QVBoxLayout(popup_widget)
+        popup_layout.setContentsMargins(10, 8, 10, 8)
+        popup_layout.setSpacing(4)
+
+        self._osnap_mode_checkboxes: dict[SnapMode, QCheckBox] = {}
+        mode_labels = [
+            (SnapMode.ENDPOINT, "Endpoint"),
+            (SnapMode.MIDPOINT, "Midpoint"),
+            (SnapMode.CENTER, "Center"),
+            (SnapMode.QUADRANT, "Quadrant"),
+            (SnapMode.INTERSECTION, "Intersection"),
+            (SnapMode.PERPENDICULAR, "Perpendicular"),
+            (SnapMode.TANGENT, "Tangent"),
+            (SnapMode.NEAREST, "Nearest"),
+        ]
+        for mode, title in mode_labels:
+            chk = QCheckBox(title, popup_widget)
+            chk.setChecked(True)
+            chk.toggled.connect(self._on_osnap_controls_changed)
+            self._osnap_mode_checkboxes[mode] = chk
+            popup_layout.addWidget(chk)
+
+        tol_row = QHBoxLayout()
+        tol_row.setContentsMargins(0, 4, 0, 0)
+        tol_row.addWidget(QLabel("Tolerance:", popup_widget))
+        self.spn_osnap_tolerance = QDoubleSpinBox(popup_widget)
+        self.spn_osnap_tolerance.setRange(2.0, 30.0)
+        self.spn_osnap_tolerance.setDecimals(1)
+        self.spn_osnap_tolerance.setSingleStep(1.0)
+        self.spn_osnap_tolerance.setSuffix(" px")
+        self.spn_osnap_tolerance.setValue(8.0)
+        self.spn_osnap_tolerance.setKeyboardTracking(False)
+        self.spn_osnap_tolerance.valueChanged.connect(self._on_osnap_controls_changed)
+        tol_row.addWidget(self.spn_osnap_tolerance)
+        popup_layout.addLayout(tol_row)
+
+        self.btn_osnap_reset = QPushButton("Reset Defaults", popup_widget)
+        self.btn_osnap_reset.clicked.connect(self._on_osnap_reset_clicked)
+        popup_layout.addWidget(self.btn_osnap_reset)
+
+        menu_action = QWidgetAction(self.osnap_menu)
+        menu_action.setDefaultWidget(popup_widget)
+        self.osnap_menu.addAction(menu_action)
+        self.btn_osnap_modes.setMenu(self.osnap_menu)
+
+        osnap_row.addWidget(self.btn_osnap_toggle, 1)
+        osnap_row.addWidget(self.btn_osnap_modes)
+        vbox.addLayout(osnap_row)
+
+        self.btn_ortho_toggle = self._style_button(QPushButton("ORTHO: OFF"))
+        self.btn_ortho_toggle.setCheckable(True)
+        self.btn_ortho_toggle.setChecked(False)
+        self.btn_ortho_toggle.setToolTip(
+            "Toggle Ortho Tracking (F9): constrain Line/Circle radius direction horizontally or vertically"
+        )
+        self.btn_ortho_toggle.toggled.connect(self._on_ortho_toggled)
+
+        self.btn_ost_toggle = self._style_button(QPushButton("OST: OFF"))
+        self.btn_ost_toggle.setCheckable(True)
+        self.btn_ost_toggle.setChecked(False)
+        self.btn_ost_toggle.setToolTip(
+            "Toggle Object Snap Tracking (F11): acquire temporary alignment guides from existing geometry"
+        )
+        self.btn_ost_toggle.toggled.connect(self._on_ost_toggled)
+
+        track_row = QHBoxLayout()
+        track_row.setContentsMargins(0, 0, 0, 0)
+        track_row.setSpacing(6)
+        track_row.addWidget(self.btn_ortho_toggle, 1)
+        track_row.addWidget(self.btn_ost_toggle, 1)
+        vbox.addLayout(track_row)
+
+        return panel
+
+    def _on_ost_toggled(self, checked: bool) -> None:
+        if self._updating_ost_ui:
+            return
+        self.btn_ost_toggle.setText("OST: ON" if checked else "OST: OFF")
+        new_settings = TrackingSettings(
+            enabled=bool(checked),
+            acquisition_tolerance_px=self._tracking_settings.acquisition_tolerance_px,
+            tracking_tolerance_px=self._tracking_settings.tracking_tolerance_px,
+            dwell_ms=self._tracking_settings.dwell_ms,
+            max_references=self._tracking_settings.max_references,
+        )
+        if new_settings == self._tracking_settings:
+            return
+        self._tracking_settings = new_settings
+        self.ost_settings_changed.emit(new_settings)
+
+    def apply_tracking_settings(self, settings: TrackingSettings) -> None:
+        """Synchronize OST UI toggle with an authoritative TrackingSettings object."""
+        self._updating_ost_ui = True
+        try:
+            self._tracking_settings = settings
+            self.btn_ost_toggle.setChecked(bool(settings.enabled))
+            self.btn_ost_toggle.setText("OST: ON" if settings.enabled else "OST: OFF")
+        finally:
+            self._updating_ost_ui = False
+
+    def _on_ortho_toggled(self, checked: bool) -> None:
+        if self._updating_ortho_ui:
+            return
+        self.btn_ortho_toggle.setText("ORTHO: ON" if checked else "ORTHO: OFF")
+        new_settings = OrthoSettings(
+            enabled=bool(checked),
+            show_guide_line=self._ortho_settings.show_guide_line,
+        )
+        if new_settings == self._ortho_settings:
+            return
+        self._ortho_settings = new_settings
+        self.ortho_settings_changed.emit(new_settings)
+
+    def apply_ortho_settings(self, settings: OrthoSettings) -> None:
+        """Synchronize Ortho UI toggle with an authoritative OrthoSettings object."""
+        self._updating_ortho_ui = True
+        try:
+            self._ortho_settings = settings
+            self.btn_ortho_toggle.setChecked(bool(settings.enabled))
+            self.btn_ortho_toggle.setText("ORTHO: ON" if settings.enabled else "ORTHO: OFF")
+        finally:
+            self._updating_ortho_ui = False
+
+    def _on_osnap_global_toggled(self, checked: bool) -> None:
+        if self._updating_osnap_ui:
+            return
+        self.btn_osnap_toggle.setText("OSNAP: ON" if checked else "OSNAP: OFF")
+        self._sync_osnap_mode_widgets_enabled(checked)
+        self._emit_osnap_settings()
+
+    def _on_osnap_controls_changed(self, *_args: object) -> None:
+        if self._updating_osnap_ui:
+            return
+        self._emit_osnap_settings()
+
+    def _on_osnap_reset_clicked(self) -> None:
+        defaults = SnapSettings()
+        self.apply_osnap_settings(defaults)
+        self.osnap_settings_changed.emit(defaults)
+
+    def _sync_osnap_mode_widgets_enabled(self, global_enabled: bool) -> None:
+        for chk in self._osnap_mode_checkboxes.values():
+            chk.setEnabled(global_enabled)
+        self.spn_osnap_tolerance.setEnabled(global_enabled)
+
+    def _emit_osnap_settings(self) -> None:
+        new_settings = SnapSettings(
+            enabled=bool(self.btn_osnap_toggle.isChecked()),
+            enabled_modes={
+                mode: bool(chk.isChecked())
+                for mode, chk in self._osnap_mode_checkboxes.items()
+            },
+            tolerance_px=float(self.spn_osnap_tolerance.value()),
+            priority_order=self._osnap_settings.priority_order,
+            exclude_locked=self._osnap_settings.exclude_locked,
+        )
+        if new_settings == self._osnap_settings:
+            return
+        self._osnap_settings = new_settings
+        self.osnap_settings_changed.emit(new_settings)
+
+    def apply_osnap_settings(self, settings: SnapSettings) -> None:
+        """Synchronize OSNAP UI controls with an authoritative SnapSettings object."""
+        self._updating_osnap_ui = True
+        try:
+            self._osnap_settings = settings
+            self.btn_osnap_toggle.setChecked(bool(settings.enabled))
+            self.btn_osnap_toggle.setText("OSNAP: ON" if settings.enabled else "OSNAP: OFF")
+            for mode, chk in self._osnap_mode_checkboxes.items():
+                chk.setChecked(bool(settings.enabled_modes.get(mode, True)))
+            self.spn_osnap_tolerance.setValue(float(settings.tolerance_px))
+            self._sync_osnap_mode_widgets_enabled(bool(settings.enabled))
+        finally:
+            self._updating_osnap_ui = False
+
+    def _on_geometry_btn_clicked(self, mode: GeometryToolMode, checked: bool) -> None:
+        chosen = mode if checked else GeometryToolMode.NONE
+        self.set_active_geometry_tool(chosen)
+        self.geometry_tool_selected.emit(chosen)
+
+    def set_active_geometry_tool(self, mode: GeometryToolMode) -> None:
+        """Highlight the active Geometry Overlay button without re-emitting signals."""
+        for m, btn in getattr(self, "_geometry_buttons", {}).items():
+            btn.blockSignals(True)
+            btn.setChecked(m == mode)
+            btn.blockSignals(False)
 
     def _build_image_ops_group(self) -> QGroupBox:
         group = self._create_group_box("Image File & Geometry")

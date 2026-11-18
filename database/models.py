@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -87,6 +87,23 @@ class ImageRecordModel(Base):
 
     project: Mapped[ProjectModel | None] = relationship(
         "ProjectModel", back_populates="images"
+    )
+    geometries: Mapped[list[GeometryObjectModel]] = relationship(
+        "GeometryObjectModel",
+        back_populates="image",
+        cascade="all, delete-orphan",
+        order_by="GeometryObjectModel.sort_order",
+    )
+    dimension_definitions: Mapped[list[GeometryDimensionModel]] = relationship(
+        "GeometryDimensionModel",
+        back_populates="image",
+        cascade="all, delete-orphan",
+        order_by="GeometryDimensionModel.sort_order",
+    )
+    annotations: Mapped[list[GeometryAnnotationModel]] = relationship(
+        "GeometryAnnotationModel",
+        back_populates="image",
+        cascade="all, delete-orphan",
     )
 
 
@@ -257,4 +274,113 @@ class ApplicationSettingModel(Base):
     setting_value_json: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
+    )
+
+
+class GeometryObjectModel(Base):
+    """Stores a non-destructive geometry overlay object owned by a specific source image."""
+
+    __tablename__ = "geometry_objects"
+    __table_args__ = (
+        UniqueConstraint("image_id", "geometry_id", name="uq_geometry_image_id_geometry_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    geometry_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    image_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("image_records.image_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    geometry_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    color: Mapped[str] = mapped_column(String(32), default="#38BDF8", nullable=False)
+    is_visible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    geometry_data_json: Mapped[str] = mapped_column(Text, nullable=False)
+    snap_metadata_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    image_width_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    image_height_snapshot: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    image_fingerprint: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
+    )
+
+    image: Mapped[ImageRecordModel] = relationship(
+        "ImageRecordModel", back_populates="geometries"
+    )
+
+
+class GeometryDimensionModel(Base):
+    """Stores a persistent user-defined derived geometry dimension relationship."""
+
+    __tablename__ = "geometry_dimension_definitions"
+    __table_args__ = (
+        UniqueConstraint("image_id", "definition_id", name="uq_geom_dim_image_id_def_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    definition_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    image_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("image_records.image_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    dimension_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_geometry_ids_json: Mapped[str] = mapped_column(Text, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    is_visible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
+    )
+
+    image: Mapped[ImageRecordModel] = relationship(
+        "ImageRecordModel", back_populates="dimension_definitions"
+    )
+
+
+class GeometryAnnotationModel(Base):
+    """Stores persistent visual placement metadata for a GeometryDimensionDefinition."""
+
+    __tablename__ = "geometry_dimension_annotations"
+    __table_args__ = (
+        UniqueConstraint("image_id", "annotation_id", name="uq_geom_ann_image_id_ann_id"),
+        UniqueConstraint("image_id", "definition_id", name="uq_geom_ann_image_id_def_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    annotation_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    image_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("image_records.image_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    definition_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    offset_x: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    offset_y: Mapped[float] = mapped_column(Float, default=-20.0, nullable=False)
+    text_offset_x: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    text_offset_y: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    leader_angle_deg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_visible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utc_now, onupdate=_utc_now, nullable=False
+    )
+
+    image: Mapped[ImageRecordModel] = relationship(
+        "ImageRecordModel", back_populates="annotations"
     )

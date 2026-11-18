@@ -257,8 +257,140 @@ class PdfExporter:
         story.append(meas_table)
         story.append(Spacer(1, 5 * mm))
 
-        # 5. Notes & Remarks Section
-        notes_sec_num = sec_num + 1
+        # 5. Sub-Pixel Edge-Snapping Provenance Section (v1.1.1)
+        snap_sec_num = sec_num + 1
+        story.append(
+            Paragraph(f"{snap_sec_num}. Sub-Pixel Edge-Snapping Provenance", section_style)
+        )
+        compact_style = ParagraphStyle(
+            "MMSnapCompact",
+            parent=body_style,
+            fontName="Helvetica",
+            fontSize=7.2,
+            leading=9.2,
+            textColor=colors.HexColor("#1E293B"),
+        )
+        snap_headers = [
+            "ID",
+            "Type",
+            "Vtx",
+            "Snap / Acc",
+            "Conf",
+            "Orig -> Refined (px)",
+            "Algorithm (Ver)",
+        ]
+        snap_rows: list[list[object]] = [snap_headers]
+
+        for rec in measurements:
+            mtype_str = rec.measurement_type.value.replace("_", " ").title()
+            params = rec.parameters if isinstance(rec.parameters, dict) else {}
+            es_data = params.get("edge_snapping")
+            if not isinstance(es_data, dict):
+                snap_rows.append(
+                    [
+                        rec.measurement_id,
+                        mtype_str[:16],
+                        "—",
+                        "No / N/A",
+                        "—",
+                        Paragraph("Unavailable (Manual / Legacy)", compact_style),
+                        "—",
+                    ]
+                )
+                continue
+
+            top_enabled = bool(es_data.get("snapping_enabled", False))
+            top_algo = str(es_data.get("algorithm") or "Unavailable")
+            top_ver = str(es_data.get("algorithm_version") or "?")
+            pts_meta = es_data.get("points")
+            if not isinstance(pts_meta, list) or not pts_meta:
+                snap_rows.append(
+                    [
+                        rec.measurement_id,
+                        mtype_str[:16],
+                        "N/A",
+                        "Yes / Unavail" if top_enabled else "No / N/A",
+                        "Unavail",
+                        Paragraph("Unavailable (Partial Metadata)", compact_style),
+                        Paragraph(f"{top_algo} ({top_ver})", compact_style),
+                    ]
+                )
+                continue
+
+            for pt_item in pts_meta:
+                if not isinstance(pt_item, dict):
+                    continue
+                v_idx = pt_item.get("point_index", "?")
+                pt_en = bool(pt_item.get("snapping_enabled", top_enabled))
+                pt_acc = pt_item.get("snapping_accepted")
+                pt_conf = pt_item.get("snapping_confidence")
+                ox = pt_item.get("original_x")
+                oy = pt_item.get("original_y")
+                rx = pt_item.get("refined_x")
+                ry = pt_item.get("refined_y")
+                pt_algo = str(pt_item.get("algorithm") or top_algo)
+                pt_ver = str(pt_item.get("algorithm_version") or top_ver)
+
+                acc_tag = "Yes" if pt_acc is True else ("No" if pt_acc is False else "?")
+                en_tag = "Yes" if pt_en else "No"
+                conf_str = (
+                    f"{float(pt_conf) * 100.0:.0f}%"
+                    if isinstance(pt_conf, (int, float))
+                    else "Unavail"
+                )
+                orig_str = (
+                    f"({float(ox):.2f}, {float(oy):.2f})"
+                    if isinstance(ox, (int, float)) and isinstance(oy, (int, float))
+                    else "Unavail"
+                )
+                ref_str = (
+                    f"({float(rx):.3f}, {float(ry):.3f})"
+                    if isinstance(rx, (int, float)) and isinstance(ry, (int, float))
+                    else "Unavail"
+                )
+                snap_rows.append(
+                    [
+                        rec.measurement_id,
+                        mtype_str[:16],
+                        f"V{v_idx}",
+                        f"{en_tag} / {acc_tag}",
+                        conf_str,
+                        Paragraph(f"{orig_str} -> {ref_str}", compact_style),
+                        Paragraph(f"{pt_algo} (v{pt_ver})", compact_style),
+                    ]
+                )
+
+        if len(snap_rows) == 1:
+            snap_rows.append(["—", "No measurements recorded", "—", "—", "—", "—", "—"])
+
+        snap_table = Table(
+            snap_rows,
+            colWidths=[18 * mm, 24 * mm, 10 * mm, 19 * mm, 12 * mm, 63 * mm, 34 * mm],
+            repeatRows=1,
+        )
+        snap_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F172A")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, 0), 8.0),
+                    ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                    ("FONTSIZE", (0, 1), (-1, -1), 7.2),
+                    ("ALIGN", (2, 1), (4, -1), "CENTER"),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                    ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3.0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3.0),
+                ]
+            )
+        )
+        story.append(snap_table)
+        story.append(Spacer(1, 5 * mm))
+
+        # 6. Notes & Remarks Section
+        notes_sec_num = snap_sec_num + 1
         story.append(Paragraph(f"{notes_sec_num}. Inspector Notes & Metrology Remarks", section_style))
         notes_text = meta.notes.strip() if meta.notes.strip() else "No additional inspector remarks."
         if calibration_profile is None:

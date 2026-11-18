@@ -33,6 +33,12 @@ from core.detection.contour_detection import ContourSegmentationMode
 from core.detection.edge_detection import EdgeAlgorithm
 from core.detection.line_detection import HoughLineMode
 from core.detection.object_detection import ObjectCountingMethod
+from core.edge_detection.edge_snap_models import (
+    EdgeSnapConfig,
+    EdgeSnapResult,
+    EdgeSnapStatus,
+    GradientOperator,
+)
 from resources.icons.icon_factory import get_icon
 from ui.widgets.calibration_panel import CalibrationMagnifierPanel
 
@@ -47,6 +53,10 @@ class RightToolbarPanel(QWidget):
     undo_requested = Signal()
     redo_requested = Signal()
     clear_measurements_requested = Signal()
+    edge_snap_config_changed = Signal()
+    calibration_snap_toggled = Signal(bool)
+    accept_edge_snap_requested = Signal()
+    reject_edge_snap_requested = Signal()
     calibration_profile_selected = Signal(object)
     calibration_mode_changed = Signal(str)
     start_reference_line_requested = Signal()
@@ -276,6 +286,96 @@ class RightToolbarPanel(QWidget):
         vbox_overlay.addLayout(row_actions)
 
         vbox.addWidget(grp_overlay)
+
+        # Sub-Pixel Edge Snapping (v1.1.0)
+        grp_snap = self._create_group_box("Sub-Pixel Edge Snapping")
+        vbox_snap = self._configure_group_vbox(grp_snap)
+
+        self.chk_meas_snap_enabled = QCheckBox("Enable Sub-Pixel Edge Snapping")
+        self.chk_meas_snap_enabled.setMinimumHeight(22)
+        self.chk_meas_snap_enabled.setChecked(False)
+        self.chk_meas_snap_enabled.setToolTip(
+            "Refine manually clicked measurement vertices to fractional-pixel edge coordinates"
+        )
+        self.chk_meas_snap_enabled.toggled.connect(lambda _: self.edge_snap_config_changed.emit())
+        vbox_snap.addWidget(self.chk_meas_snap_enabled)
+
+        form_snap = self._create_sub_form()
+        self.cmb_snap_operator = self._style_combo(QComboBox())
+        self.cmb_snap_operator.addItem("Scharr 3×3 (Default)", GradientOperator.SCHARR.value)
+        self.cmb_snap_operator.addItem("Sobel 3×3", GradientOperator.SOBEL.value)
+        self.cmb_snap_operator.currentIndexChanged.connect(
+            lambda _: self.edge_snap_config_changed.emit()
+        )
+        form_snap.addRow("Operator:", self.cmb_snap_operator)
+
+        self.spn_snap_radius = QSpinBox()
+        self._style_input(self.spn_snap_radius)
+        self.spn_snap_radius.setRange(1, 50)
+        self.spn_snap_radius.setValue(5)
+        self.spn_snap_radius.setSuffix(" px")
+        self.spn_snap_radius.valueChanged.connect(lambda _: self.edge_snap_config_changed.emit())
+        form_snap.addRow("Search Radius:", self.spn_snap_radius)
+
+        self.spn_snap_confidence = QDoubleSpinBox()
+        self._style_input(self.spn_snap_confidence)
+        self.spn_snap_confidence.setRange(0.05, 0.99)
+        self.spn_snap_confidence.setSingleStep(0.05)
+        self.spn_snap_confidence.setDecimals(2)
+        self.spn_snap_confidence.setValue(0.55)
+        self.spn_snap_confidence.valueChanged.connect(lambda _: self.edge_snap_config_changed.emit())
+        form_snap.addRow("Min Confidence:", self.spn_snap_confidence)
+        vbox_snap.addLayout(form_snap)
+
+        self.chk_snap_subpixel = QCheckBox("Parabolic Sub-Pixel Interpolation")
+        self.chk_snap_subpixel.setMinimumHeight(22)
+        self.chk_snap_subpixel.setChecked(True)
+        self.chk_snap_subpixel.toggled.connect(lambda _: self.edge_snap_config_changed.emit())
+        vbox_snap.addWidget(self.chk_snap_subpixel)
+
+        self.chk_snap_preview = QCheckBox("Preview Refined Point & Search Region")
+        self.chk_snap_preview.setMinimumHeight(22)
+        self.chk_snap_preview.setChecked(True)
+        self.chk_snap_preview.toggled.connect(lambda _: self.edge_snap_config_changed.emit())
+        vbox_snap.addWidget(self.chk_snap_preview)
+
+        self.chk_snap_hover_preview = QCheckBox("Live Hover Snap Preview (Throttled)")
+        self.chk_snap_hover_preview.setMinimumHeight(22)
+        self.chk_snap_hover_preview.setChecked(False)
+        self.chk_snap_hover_preview.setToolTip(
+            "Preview nearby candidate sub-pixel edges live while moving the cursor"
+        )
+        self.chk_snap_hover_preview.toggled.connect(lambda _: self.edge_snap_config_changed.emit())
+        vbox_snap.addWidget(self.chk_snap_hover_preview)
+
+        self.chk_snap_auto_accept = QCheckBox("Auto-Accept Refined Coordinate")
+        self.chk_snap_auto_accept.setMinimumHeight(22)
+        self.chk_snap_auto_accept.setChecked(False)
+        self.chk_snap_auto_accept.toggled.connect(lambda _: self.edge_snap_config_changed.emit())
+        vbox_snap.addWidget(self.chk_snap_auto_accept)
+
+        self.lbl_snap_status = self._create_wrapped_label(
+            "Edge Snap: OFF (Manual pixel coordinates)",
+            style="color: #64748B; font-weight: 600;",
+        )
+        vbox_snap.addWidget(self.lbl_snap_status)
+
+        row_snap_btns = QHBoxLayout()
+        row_snap_btns.setContentsMargins(0, 0, 0, 0)
+        row_snap_btns.setSpacing(6)
+        self.btn_accept_snap = self._style_button(QPushButton("Accept Snap"))
+        self.btn_accept_snap.setToolTip("Accept proposed sub-pixel refined coordinate (Enter / Space)")
+        self.btn_accept_snap.setEnabled(False)
+        self.btn_accept_snap.clicked.connect(self.accept_edge_snap_requested.emit)
+        self.btn_reject_snap = self._style_button(QPushButton("Keep Original"))
+        self.btn_reject_snap.setToolTip("Reject refined point and keep original click (Backspace)")
+        self.btn_reject_snap.setEnabled(False)
+        self.btn_reject_snap.clicked.connect(self.reject_edge_snap_requested.emit)
+        row_snap_btns.addWidget(self.btn_accept_snap)
+        row_snap_btns.addWidget(self.btn_reject_snap)
+        vbox_snap.addLayout(row_snap_btns)
+
+        vbox.addWidget(grp_snap)
         vbox.addStretch(1)
         return panel
 
@@ -738,6 +838,15 @@ class RightToolbarPanel(QWidget):
         grp_manual = self._create_group_box("Manual Reference Calibration")
         vbox_cal = self._configure_group_vbox(grp_manual)
 
+        self.chk_cal_snap_enabled = QCheckBox("Enable Sub-Pixel Edge Snapping (Calibration)")
+        self.chk_cal_snap_enabled.setMinimumHeight(22)
+        self.chk_cal_snap_enabled.setChecked(False)
+        self.chk_cal_snap_enabled.setToolTip(
+            "Independently enable sub-pixel edge snapping when selecting manual calibration reference points"
+        )
+        self.chk_cal_snap_enabled.toggled.connect(self.calibration_snap_toggled.emit)
+        vbox_cal.addWidget(self.chk_cal_snap_enabled)
+
         self.btn_draw_ref = self._style_button(
             QPushButton(get_icon("calibrate"), "1. Draw Reference Line on Image")
         )
@@ -1110,3 +1219,93 @@ class RightToolbarPanel(QWidget):
         finally:
             for w in widgets:
                 w.blockSignals(False)
+
+    def read_edge_snap_config(self) -> EdgeSnapConfig:
+        """Read current EdgeSnapConfig from the Sub-Pixel Edge Snapping controls."""
+        try:
+            op = GradientOperator(str(self.cmb_snap_operator.currentData() or "scharr"))
+        except ValueError:
+            op = GradientOperator.SCHARR
+        return EdgeSnapConfig(
+            enabled=self.chk_meas_snap_enabled.isChecked(),
+            operator=op,
+            search_radius_px=int(self.spn_snap_radius.value()),
+            subpixel_interpolation=self.chk_snap_subpixel.isChecked(),
+            min_confidence=float(self.spn_snap_confidence.value()),
+            preview_enabled=self.chk_snap_preview.isChecked(),
+            auto_accept=self.chk_snap_auto_accept.isChecked(),
+            hover_preview=self.chk_snap_hover_preview.isChecked(),
+        )
+
+    def apply_edge_snap_config(
+        self,
+        cfg: EdgeSnapConfig,
+        *,
+        calibration_enabled: bool | None = None,
+    ) -> None:
+        """Populate Sub-Pixel Edge Snapping controls without emitting spurious signals."""
+        widgets = (
+            self.chk_meas_snap_enabled,
+            self.cmb_snap_operator,
+            self.spn_snap_radius,
+            self.spn_snap_confidence,
+            self.chk_snap_subpixel,
+            self.chk_snap_preview,
+            self.chk_snap_hover_preview,
+            self.chk_snap_auto_accept,
+            self.chk_cal_snap_enabled,
+        )
+        for w in widgets:
+            w.blockSignals(True)
+        try:
+            self.chk_meas_snap_enabled.setChecked(bool(cfg.enabled))
+            for i in range(self.cmb_snap_operator.count()):
+                if self.cmb_snap_operator.itemData(i) == cfg.operator.value:
+                    self.cmb_snap_operator.setCurrentIndex(i)
+                    break
+            self.spn_snap_radius.setValue(int(cfg.search_radius_px))
+            self.spn_snap_confidence.setValue(float(cfg.min_confidence))
+            self.chk_snap_subpixel.setChecked(bool(cfg.subpixel_interpolation))
+            self.chk_snap_preview.setChecked(bool(cfg.preview_enabled))
+            self.chk_snap_hover_preview.setChecked(bool(cfg.hover_preview))
+            self.chk_snap_auto_accept.setChecked(bool(cfg.auto_accept))
+            if calibration_enabled is not None:
+                self.chk_cal_snap_enabled.setChecked(bool(calibration_enabled))
+        finally:
+            for w in widgets:
+                w.blockSignals(False)
+
+    def update_edge_snap_status(
+        self,
+        result: EdgeSnapResult | None,
+        *,
+        enabled: bool,
+        is_pending: bool = False,
+    ) -> None:
+        """Update the Sub-Pixel Edge Snapping status label and Accept/Reject button state."""
+        self.btn_accept_snap.setEnabled(bool(is_pending and result is not None and result.is_success))
+        self.btn_reject_snap.setEnabled(bool(is_pending and result is not None))
+
+        if not enabled:
+            self.lbl_snap_status.setText("Edge Snap: OFF (Manual pixel coordinates)")
+            self.lbl_snap_status.setStyleSheet("color: #64748B; font-weight: 600;")
+            return
+
+        if result is None:
+            self.lbl_snap_status.setText("Edge Snap: Ready — Click boundary on image")
+            self.lbl_snap_status.setStyleSheet("color: #0284C7; font-weight: 600;")
+            return
+
+        if result.status == EdgeSnapStatus.SUCCESS:
+            action_tag = "Pending Accept/Reject" if is_pending else "Accepted"
+            self.lbl_snap_status.setText(
+                f"✓ {action_tag}: ({result.refined_point.x:.3f}, {result.refined_point.y:.3f}) "
+                f"| Conf: {result.confidence * 100.0:.0f}% | Δ={result.search_distance_px:.2f} px"
+            )
+            self.lbl_snap_status.setStyleSheet("color: #15803D; font-weight: 600;")
+        else:
+            self.lbl_snap_status.setText(
+                f"⚠ {result.status.value}: Preserved ({result.original_point.x:.2f}, "
+                f"{result.original_point.y:.2f}) | {result.rejection_reason}"
+            )
+            self.lbl_snap_status.setStyleSheet("color: #D97706; font-weight: 600;")

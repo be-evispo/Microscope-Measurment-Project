@@ -8,8 +8,13 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QColorDialog, QMessageBox, QWidget
 
-from app.constants import MeasurementToolType, Palette
+from app.constants import MeasurementToolType, MeasurementUnit, Palette
 from core.calibration.calibration_engine import CalibrationEngine
+from core.calibration.calibration_models import CalibrationSnapshot
+from core.drafting_assistance import (
+    MeasurementPointAcquisitionMethod,
+    serialize_measurement_geometry_references,
+)
 from core.imaging.image_manager import ImageManager
 from core.measurement.coordinate_transform import Point2D
 from core.measurement.measurement_engine import MeasurementEngine
@@ -29,6 +34,7 @@ class MeasurementController(QObject):
     """Coordinates interactive geometry creation, selection, editing, and table synchronization."""
 
     active_tool_changed = Signal(object)
+    measurement_created = Signal(object)
 
     def __init__(
         self,
@@ -59,7 +65,21 @@ class MeasurementController(QObject):
         self._decimals: int = 2
 
         self.viewport.bind_measurement_engine(self.measurement_engine)
+        self.viewport.set_preview_calibration_provider(self._provide_preview_calibration)
         self._connect_signals()
+
+    def _provide_preview_calibration(
+        self,
+    ) -> tuple[CalibrationSnapshot | None, MeasurementUnit | None, bool]:
+        """Provide current calibration snapshot, effective unit, and validity for live preview."""
+        is_valid = bool(self.calibration_engine.is_calibration_valid)
+        if not is_valid:
+            return (None, None, False)
+        return (
+            self.calibration_engine.active_snapshot,
+            self.calibration_engine.effective_unit,
+            True,
+        )
 
     def _connect_signals(self) -> None:
         # Tool selection
@@ -149,7 +169,35 @@ class MeasurementController(QObject):
             self.status_bar.showMessage(f"Measurement skipped: {exc}")
             return None
 
+        if tool in (
+            MeasurementToolType.POINT,
+            MeasurementToolType.DISTANCE,
+            MeasurementToolType.HORIZONTAL_DISTANCE,
+            MeasurementToolType.VERTICAL_DISTANCE,
+            MeasurementToolType.RECTANGLE,
+            MeasurementToolType.ELLIPSE,
+            MeasurementToolType.CIRCLE_CENTER,
+            MeasurementToolType.RADIUS,
+            MeasurementToolType.DIAMETER,
+            MeasurementToolType.ANGLE,
+            MeasurementToolType.PARALLEL_LINE,
+        ):
+            prov_tuple = getattr(self.viewport, "last_measurement_commit_provenance", ())
+            if prov_tuple and any(
+                p.acquisition_method
+                in (
+                    MeasurementPointAcquisitionMethod.GEOMETRY_REFERENCE,
+                    MeasurementPointAcquisitionMethod.TRACKING_CONSTRAINT,
+                    MeasurementPointAcquisitionMethod.ORTHO_CONSTRAINT,
+                )
+                for p in prov_tuple
+            ):
+                record.parameters["geometry_references"] = serialize_measurement_geometry_references(
+                    prov_tuple
+                )
+
         self.refresh_views()
+        self.measurement_created.emit(record)
         self.status_bar.showMessage(
             f"Recorded {record.label} ({record.measurement_type.value.replace('_', ' ').title()}): "
             f"{record.formatted_primary_value(self._decimals)}"

@@ -1,19 +1,19 @@
 {
   "default_unit": "mm",
-  "active_calibration_profile_id": "CAL-57BD24",
+  "active_calibration_profile_id": "CAL-D0EB65",
   "operator_name": "",
   "organization_name": "",
   "recent_images": [
-    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-31\\test_image_controller_and_crop0\\saved_reticle.png",
-    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-26\\test_image_controller_and_crop0\\saved_reticle.png",
-    "D:\\Microscope Measurment Project\\snapshot_20261113_133420.png",
-    "C:\\Users\\raiha\\Downloads\\ISM-PM200SB-3.jpg",
-    "C:\\Users\\raiha\\OneDrive\\Pictures\\2.0 Side View_2.jpg",
-    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-22\\test_image_controller_and_crop0\\saved_reticle.png",
-    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-21\\test_image_controller_and_crop0\\saved_reticle.png",
-    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-20\\test_image_controller_and_crop0\\saved_reticle.png",
-    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-18\\test_image_controller_and_crop0\\saved_reticle.png",
-    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-17\\test_image_controller_and_crop0\\saved_reticle.png"
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-157\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-151\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-150\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-139\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\OneDrive\\Pictures\\ETT Marking Review\\2.0 Side View_1.jpg",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-137\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-134\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-131\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-129\\test_image_controller_and_crop0\\saved_reticle.png",
+    "C:\\Users\\raiha\\AppData\\Local\\Temp\\pytest-of-raiha\\pytest-125\\test_image_controller_and_crop0\\saved_reticle.png"
   ],
   "recent_projects": [],
   "max_recent_items": 10,
@@ -43,13 +43,38 @@
     "left_toolbar_visible": true,
     "right_toolbar_visible": true,
     "main_splitter_sizes": [
-      284,
-      888,
-      348
+      31,
+      31,
+      30
     ],
     "center_vertical_splitter_sizes": [
-      523,
-      254
+      13,
+      13
     ]
+  },
+  "osnap": {
+    "enabled": true,
+    "tolerance_px": 8.0,
+    "enabled_modes": {
+      "intersection": true,
+      "endpoint": true,
+      "center": true,
+      "quadrant": true,
+      "midpoint": true,
+      "perpendicular": true,
+      "tangent": true,
+      "nearest": true
+    }
+  },
+  "ortho": {
+    "enabled": true,
+    "show_guide_line": true
+  },
+  "tracking": {
+    "enabled": true,
+    "acquisition_tolerance_px": 8.0,
+    "tracking_tolerance_px": 8.0,
+    "dwell_ms": 250,
+    "max_references": 2
   }
 }

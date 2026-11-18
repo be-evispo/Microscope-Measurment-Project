@@ -619,6 +619,16 @@ class MeasurementEngine:
     ) -> None:
         preserved_snap = rec.calibration_snapshot
         preserved_unit = rec.unit if rec.unit != MeasurementUnit.PIXEL else None
+        preserved_edge_snap = (
+            copy.deepcopy(rec.parameters["edge_snapping"])
+            if "edge_snapping" in rec.parameters
+            else None
+        )
+        preserved_geom_refs = (
+            copy.deepcopy(rec.parameters["geometry_references"])
+            if "geometry_references" in rec.parameters
+            else None
+        )
         updated = self.compute_measurement(
             measurement_type=rec.measurement_type,
             points=new_points,
@@ -638,6 +648,10 @@ class MeasurementEngine:
         rec.calibration_profile_id = updated.calibration_profile_id
         rec.calibration_snapshot = updated.calibration_snapshot
         rec.parameters = updated.parameters
+        if preserved_edge_snap is not None:
+            rec.parameters["edge_snapping"] = preserved_edge_snap
+        if preserved_geom_refs is not None:
+            rec.parameters["geometry_references"] = preserved_geom_refs
 
     # ------------------------------------------------------------------
     # Hit Testing in Image Space

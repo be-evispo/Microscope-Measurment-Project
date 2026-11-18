@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QMenuBar, QWidget
 
 from app.constants import MeasurementToolType
 from resources.icons.icon_factory import get_icon
+from ui.geometry_overlay_renderer import GeometryToolMode
 
 
 class MicroscopeMenuBar(QMenuBar):
@@ -52,6 +53,10 @@ class MicroscopeMenuBar(QMenuBar):
     capture_snapshot_requested = Signal()
     camera_settings_requested = Signal()
     tool_selected = Signal(MeasurementToolType)
+    geometry_tool_selected = Signal(object)
+    geometry_inspector_toggled = Signal(bool)
+    ortho_toggled = Signal(bool)
+    ost_toggled = Signal(bool)
     undo_requested = Signal()
     redo_requested = Signal()
     clear_measurements_requested = Signal()
@@ -60,6 +65,7 @@ class MicroscopeMenuBar(QMenuBar):
     verify_calibration_requested = Signal()
     auto_detection_requested = Signal()
     image_comparison_requested = Signal()
+    qc_inspection_toggled = Signal(bool)
     about_requested = Signal()
     exit_requested = Signal()
     phase_feature_requested = Signal(str, str)
@@ -367,6 +373,69 @@ class MicroscopeMenuBar(QMenuBar):
         act_compare = QAction(get_icon("compare"), "Image &Comparison & Alignment...", self)
         act_compare.triggered.connect(self.image_comparison_requested.emit)
         menu.addAction(act_compare)
+
+        menu.addSeparator()
+
+        self.act_qc_inspection = QAction("&QC Tolerance & Inspection Workspace", self)
+        self.act_qc_inspection.setCheckable(True)
+        self.act_qc_inspection.setChecked(False)
+        self.act_qc_inspection.toggled.connect(self.qc_inspection_toggled.emit)
+        menu.addAction(self.act_qc_inspection)
+
+        menu.addSeparator()
+        geom_menu = menu.addMenu("&Geometry Overlay")
+        self._geometry_actions: dict[GeometryToolMode, QAction] = {}
+        for mode, label in (
+            (GeometryToolMode.SELECT, "Select / Edit Geometry"),
+            (GeometryToolMode.POINT, "Draw Point"),
+            (GeometryToolMode.LINE, "Draw Line"),
+            (GeometryToolMode.CIRCLE, "Draw Circle (Center + Radius)"),
+            (GeometryToolMode.RECTANGLE, "Draw Rectangle"),
+        ):
+            act = QAction(label, self)
+            act.setCheckable(True)
+            act.triggered.connect(
+                lambda checked=False, m=mode: self._on_geometry_action(m, checked)
+            )
+            self._geometry_actions[mode] = act
+            geom_menu.addAction(act)
+
+        act_none = QAction("Deactivate Geometry Mode", self)
+        act_none.triggered.connect(lambda: self._on_geometry_action(GeometryToolMode.NONE, False))
+        geom_menu.addSeparator()
+        geom_menu.addAction(act_none)
+
+        self.act_geometry_inspector = QAction("Geometry &Inspector", self)
+        self.act_geometry_inspector.setCheckable(True)
+        self.act_geometry_inspector.setChecked(False)
+        self.act_geometry_inspector.toggled.connect(self.geometry_inspector_toggled.emit)
+        menu.addAction(self.act_geometry_inspector)
+
+        self.act_ortho = QAction("&Ortho Tracking", self)
+        self.act_ortho.setCheckable(True)
+        self.act_ortho.setChecked(False)
+        self.act_ortho.setShortcut(QKeySequence("F9"))
+        self.act_ortho.toggled.connect(self.ortho_toggled.emit)
+        menu.addAction(self.act_ortho)
+
+        self.act_ost = QAction("Object Snap &Tracking", self)
+        self.act_ost.setCheckable(True)
+        self.act_ost.setChecked(False)
+        self.act_ost.setShortcut(QKeySequence("F11"))
+        self.act_ost.toggled.connect(self.ost_toggled.emit)
+        menu.addAction(self.act_ost)
+
+    def _on_geometry_action(self, mode: GeometryToolMode, checked: bool) -> None:
+        chosen = mode if checked else GeometryToolMode.NONE
+        self.set_active_geometry_tool(chosen)
+        self.geometry_tool_selected.emit(chosen)
+
+    def set_active_geometry_tool(self, mode: GeometryToolMode) -> None:
+        """Synchronize checked state of Geometry Overlay menu actions."""
+        for m, act in getattr(self, "_geometry_actions", {}).items():
+            act.blockSignals(True)
+            act.setChecked(m == mode)
+            act.blockSignals(False)
 
     def _build_settings_menu(self) -> None:
         menu = self.addMenu("&Settings")

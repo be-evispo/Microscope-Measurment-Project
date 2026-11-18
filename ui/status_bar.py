@@ -5,6 +5,9 @@ from __future__ import annotations
 from PySide6.QtWidgets import QLabel, QStatusBar, QWidget
 
 from app.constants import CameraState, MeasurementToolType, MeasurementUnit
+from core.drafting_assistance.ortho_settings import OrthoSettings
+from core.drafting_assistance.snap_settings import SnapSettings
+from core.drafting_assistance.tracking_settings import TrackingSettings
 
 
 class MicroscopeStatusBar(QStatusBar):
@@ -22,6 +25,9 @@ class MicroscopeStatusBar(QStatusBar):
         self.lbl_calibration = self._create_segment("Calibration: Uncalibrated (Pixel Mode)")
         self.lbl_unit = self._create_segment(f"Unit: {MeasurementUnit.PIXEL.value}")
         self.lbl_tool = self._create_segment("Tool: Select")
+        self.lbl_osnap = self._create_segment("OSNAP: ON (8.0 px)")
+        self.lbl_ortho = self._create_segment("ORTHO: OFF")
+        self.lbl_ost = self._create_segment("OST: OFF")
 
         self.addPermanentWidget(self.lbl_camera)
         self.addPermanentWidget(self.lbl_resolution)
@@ -31,6 +37,9 @@ class MicroscopeStatusBar(QStatusBar):
         self.addPermanentWidget(self.lbl_calibration)
         self.addPermanentWidget(self.lbl_unit)
         self.addPermanentWidget(self.lbl_tool)
+        self.addPermanentWidget(self.lbl_osnap)
+        self.addPermanentWidget(self.lbl_ortho)
+        self.addPermanentWidget(self.lbl_ost)
 
         self.showMessage("Ready — Phase 1 Foundation & UI initialized.")
 
@@ -104,3 +113,30 @@ class MicroscopeStatusBar(QStatusBar):
         """Update currently selected viewport tool."""
         readable = tool.value.replace("_", " ").title()
         self.lbl_tool.setText(f"Tool: {readable}")
+
+    def update_osnap_state(self, settings: SnapSettings) -> None:
+        """Update OSNAP status indicator."""
+        if settings.enabled:
+            self.lbl_osnap.setText(f"OSNAP: ON ({settings.tolerance_px:.1f} px)")
+            self.lbl_osnap.setStyleSheet("color: #EAB308; font-weight: 600;")
+        else:
+            self.lbl_osnap.setText("OSNAP: OFF")
+            self.lbl_osnap.setStyleSheet("color: #6B7280;")
+
+    def update_ortho_state(self, settings: OrthoSettings) -> None:
+        """Update Ortho Tracking status indicator."""
+        if settings.enabled:
+            self.lbl_ortho.setText("ORTHO: ON")
+            self.lbl_ortho.setStyleSheet("color: #34D399; font-weight: 600;")
+        else:
+            self.lbl_ortho.setText("ORTHO: OFF")
+            self.lbl_ortho.setStyleSheet("color: #6B7280;")
+
+    def update_tracking_state(self, settings: TrackingSettings) -> None:
+        """Update Object Snap Tracking status indicator."""
+        if settings.enabled:
+            self.lbl_ost.setText("OST: ON")
+            self.lbl_ost.setStyleSheet("color: #22D3EE; font-weight: 600;")
+        else:
+            self.lbl_ost.setText("OST: OFF")
+            self.lbl_ost.setStyleSheet("color: #6B7280;")

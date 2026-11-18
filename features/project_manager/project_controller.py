@@ -48,6 +48,7 @@ class ProjectController:
         results_panel: MeasurementResultsPanel,
         status_bar: MicroscopeStatusBar,
         parent_window: QWidget,
+        geometry_controller: object | None = None,
     ) -> None:
         self.db_manager = db_manager
         self.image_manager = image_manager
@@ -60,6 +61,7 @@ class ProjectController:
         self.results_panel = results_panel
         self.status_bar = status_bar
         self.parent_window = parent_window
+        self.geometry_controller: Any | None = geometry_controller
 
         self.project_repo = ProjectRepository(db_manager)
         self.image_repo = ImageRecordRepository(db_manager)
@@ -156,9 +158,25 @@ class ProjectController:
         )
         self._active_project_id = summary.project_id
         self.setting_repo.set_value("last_active_project_id", summary.project_id)
-        self.status_bar.showMessage(
-            f"Saved {summary.measurement_count} measurement(s) to Project '{summary.name}' ({summary.project_id})."
-        )
+
+        geom_save_ok = True
+        if self.geometry_controller is not None:
+            self.geometry_controller.active_project_id = summary.project_id
+            if self.geometry_controller.active_image is None and img_meta is not None:
+                self.geometry_controller.switch_active_image(img_meta, save_pending=False)
+            if self.geometry_controller.has_unsaved_changes():
+                geom_save_ok = bool(
+                    self.geometry_controller.save_active_geometry(project_id=summary.project_id)
+                )
+
+        if geom_save_ok:
+            self.status_bar.showMessage(
+                f"Saved {summary.measurement_count} measurement(s) to Project '{summary.name}' ({summary.project_id})."
+            )
+        else:
+            self.status_bar.showMessage(
+                f"Saved measurements to Project '{summary.name}', but geometry save failed (unsaved changes preserved)."
+            )
         return summary
 
     def save_active_or_new_project(self) -> ProjectSummary | None:
@@ -171,6 +189,18 @@ class ProjectController:
 
     def load_project(self, project_id: str) -> bool:
         """Load a persisted project from SQLite into the workspace."""
+        if (
+            self.geometry_controller is not None
+            and self.geometry_controller.has_unsaved_changes()
+        ):
+            if not self.geometry_controller.save_active_geometry():
+                QMessageBox.warning(
+                    self.parent_window,
+                    "Save Geometry Failed",
+                    "Could not save pending geometry changes before switching projects.",
+                )
+                return False
+
         try:
             snapshot = self.project_repo.load_project_snapshot(project_id)
         except KeyError:
@@ -194,11 +224,20 @@ class ProjectController:
         self.calibration_controller.refresh_calibration_ui()
 
         # 2. Restore image if a valid file path exists on disk
+        restored_meta: ImageMetadata | None = None
         if snapshot.images:
             primary_img = snapshot.images[0]
+            restored_meta = primary_img
             if primary_img.file_path is not None and Path(primary_img.file_path).exists():
                 try:
-                    self.image_manager.open_image(primary_img.file_path)
+                    _, opened_meta = self.image_manager.open_image(primary_img.file_path)
+                    # Preserve persisted image_id & content_hash so geometry identity matches
+                    opened_meta.image_id = primary_img.image_id
+                    if "content_hash" in primary_img.extra_attributes:
+                        opened_meta.extra_attributes["content_hash"] = primary_img.extra_attributes[
+                            "content_hash"
+                        ]
+                    restored_meta = opened_meta
                     active_arr = self.image_manager.active_image
                     if active_arr is not None:
                         self.viewport.set_image(active_arr, fit=True)
@@ -208,6 +247,11 @@ class ProjectController:
         # 3. Restore all measurements into MeasurementEngine and refresh UI overlays & table
         self.measurement_engine.replace_all(snapshot.measurements)
         self.measurement_controller.refresh_views()
+
+        # 4. Restore geometry objects and dimension definitions for the project's image
+        if self.geometry_controller is not None:
+            self.geometry_controller.active_project_id = snapshot.project.project_id
+            self.geometry_controller.switch_active_image(restored_meta, save_pending=False)
 
         self._active_project_id = snapshot.project.project_id
         self.setting_repo.set_value("last_active_project_id", snapshot.project.project_id)

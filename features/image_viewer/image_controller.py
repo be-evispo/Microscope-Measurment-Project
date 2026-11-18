@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from app.configuration import ConfigurationManager
@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 class ImageController(QObject):
     """Coordinates non-destructive image file I/O, geometric transforms, and filter adjustments."""
+
+    image_changed = Signal(object)
 
     def __init__(
         self,
@@ -151,6 +153,7 @@ class ImageController(QObject):
         self.status_bar.showMessage(
             f"Loaded image '{meta.filename}' ({meta.width} × {meta.height} px)."
         )
+        self.image_changed.emit(meta)
         return True
 
     def save_image(self) -> bool:
@@ -242,6 +245,7 @@ class ImageController(QObject):
         self.viewport.clear_image()
         self.status_bar.update_resolution(0, 0)
         self.status_bar.showMessage("Viewport image unloaded.")
+        self.image_changed.emit(None)
 
     def _load_reticle_into_manager(self, fit: bool = True) -> None:
         reticle = generate_reference_reticle_image(1280, 800)
@@ -256,6 +260,7 @@ class ImageController(QObject):
         self.left_toolbar.sync_processing_controls(self.image_manager.processing_params)
         self.viewport.set_image(reticle, fit=fit)
         self.status_bar.update_resolution(1280, 800)
+        self.image_changed.emit(meta)
 
     # ------------------------------------------------------------------
     # Geometric Transformations (Non-Destructive)

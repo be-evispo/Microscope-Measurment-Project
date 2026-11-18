@@ -13,6 +13,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.constants import DEFAULT_DB_PATH
+import database.inspection_models  # noqa: F401
 from database.models import Base
 
 logger = logging.getLogger(__name__)
