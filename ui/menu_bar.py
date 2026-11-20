@@ -59,6 +59,8 @@ class MicroscopeMenuBar(QMenuBar):
     ost_toggled = Signal(bool)
     undo_requested = Signal()
     redo_requested = Signal()
+    geometry_undo_requested = Signal()
+    geometry_redo_requested = Signal()
     clear_measurements_requested = Signal()
     start_reference_line_requested = Signal()
     manage_profiles_requested = Signal()
@@ -163,6 +165,18 @@ class MicroscopeMenuBar(QMenuBar):
         act_redo.setShortcut(QKeySequence.StandardKey.Redo)
         act_redo.triggered.connect(self.redo_requested.emit)
         menu.addAction(act_redo)
+
+        self.act_geometry_undo = QAction("Undo &Geometry Action", self)
+        self.act_geometry_undo.setShortcut(QKeySequence("Ctrl+Alt+Z"))
+        self.act_geometry_undo.setEnabled(False)
+        self.act_geometry_undo.triggered.connect(self.geometry_undo_requested.emit)
+        menu.addAction(self.act_geometry_undo)
+
+        self.act_geometry_redo = QAction("Redo G&eometry Action", self)
+        self.act_geometry_redo.setShortcut(QKeySequence("Ctrl+Alt+Y"))
+        self.act_geometry_redo.setEnabled(False)
+        self.act_geometry_redo.triggered.connect(self.geometry_redo_requested.emit)
+        menu.addAction(self.act_geometry_redo)
 
         menu.addSeparator()
 
@@ -270,7 +284,7 @@ class MicroscopeMenuBar(QMenuBar):
         self.act_left_panel.toggled.connect(self.left_panel_toggled.emit)
         menu.addAction(self.act_left_panel)
 
-        self.act_right_panel = QAction("Show &Right Inspector Panel", self)
+        self.act_right_panel = QAction("Show &Right Tools Panel", self)
         self.act_right_panel.setCheckable(True)
         self.act_right_panel.setChecked(True)
         self.act_right_panel.toggled.connect(self.right_panel_toggled.emit)
@@ -281,6 +295,13 @@ class MicroscopeMenuBar(QMenuBar):
         self.act_results_panel.setChecked(True)
         self.act_results_panel.toggled.connect(self.results_panel_toggled.emit)
         menu.addAction(self.act_results_panel)
+
+        self.act_geometry_inspector = QAction("Geometry &Inspector", self)
+        self.act_geometry_inspector.setCheckable(True)
+        self.act_geometry_inspector.setChecked(False)
+        self.act_geometry_inspector.setShortcut(QKeySequence("Ctrl+Shift+G"))
+        self.act_geometry_inspector.toggled.connect(self.geometry_inspector_toggled.emit)
+        menu.addAction(self.act_geometry_inspector)
 
     def _build_camera_menu(self) -> None:
         menu = self.addMenu("&Camera")
@@ -404,11 +425,11 @@ class MicroscopeMenuBar(QMenuBar):
         act_none.triggered.connect(lambda: self._on_geometry_action(GeometryToolMode.NONE, False))
         geom_menu.addSeparator()
         geom_menu.addAction(act_none)
+        geom_menu.addSeparator()
+        geom_menu.addAction(self.act_geometry_undo)
+        geom_menu.addAction(self.act_geometry_redo)
 
-        self.act_geometry_inspector = QAction("Geometry &Inspector", self)
-        self.act_geometry_inspector.setCheckable(True)
-        self.act_geometry_inspector.setChecked(False)
-        self.act_geometry_inspector.toggled.connect(self.geometry_inspector_toggled.emit)
+        # Reuse the shared View -> Geometry Inspector QAction so both menus & shortcut stay in sync
         menu.addAction(self.act_geometry_inspector)
 
         self.act_ortho = QAction("&Ortho Tracking", self)
@@ -436,6 +457,11 @@ class MicroscopeMenuBar(QMenuBar):
             act.blockSignals(True)
             act.setChecked(m == mode)
             act.blockSignals(False)
+
+    def set_geometry_undo_redo_state(self, can_undo: bool, can_redo: bool) -> None:
+        """Synchronize enabled state of shared Geometry Undo/Redo menu actions."""
+        self.act_geometry_undo.setEnabled(bool(can_undo))
+        self.act_geometry_redo.setEnabled(bool(can_redo))
 
     def _build_settings_menu(self) -> None:
         menu = self.addMenu("&Settings")

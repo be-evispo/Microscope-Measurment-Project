@@ -123,12 +123,15 @@ def _set_only_snap_mode(win: MainWindow, mode: SnapMode) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 1. Explicit Exclusions (CIRCLE_THREE_POINT and ARC remain disabled)
+# 1. Explicit Exclusions (POLYLINE, POLYGON, FREEHAND_AREA remain disabled)
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("excluded_tool", [MeasurementToolType.CIRCLE_THREE_POINT, MeasurementToolType.ARC])
-def test_circle_three_point_and_arc_remain_excluded(
+@pytest.mark.parametrize(
+    "excluded_tool",
+    [MeasurementToolType.FREEHAND_AREA],
+)
+def test_multi_point_tools_remain_excluded(
     tmp_path: Path, excluded_tool: MeasurementToolType
 ) -> None:
     win = _make_window(tmp_path)

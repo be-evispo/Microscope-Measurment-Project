@@ -191,50 +191,52 @@ def test_auto_detection_controller_and_candidate_confirmation_workflow(tmp_path:
     _ensure_qapp()
     cfg = ConfigurationManager(config_path=tmp_path / "config.json")
     win = MainWindow(config_manager=cfg)
+    try:
+        synth = _make_synthetic_shapes_image()
+        win.viewport.set_image(synth, fit=False)
 
-    synth = _make_synthetic_shapes_image()
-    win.viewport.set_image(synth, fit=False)
+        # Activate a calibration profile (0.01 mm/px) to verify promoted detections are calibrated
+        win.calibration_engine.create_profile(
+            profile_name="AutoDetect Scale",
+            reference_distance=1.0,
+            pixel_distance=100.0,
+            unit=MeasurementUnit.MILLIMETER,
+            set_active=True,
+        )
 
-    # Activate a calibration profile (0.01 mm/px) to verify promoted detections are calibrated
-    win.calibration_engine.create_profile(
-        profile_name="AutoDetect Scale",
-        reference_distance=1.0,
-        pixel_distance=100.0,
-        unit=MeasurementUnit.MILLIMETER,
-        set_active=True,
-    )
+        # 1. Edge preview
+        edge_res = win.detection_controller.run_edge_detection()
+        assert edge_res is not None
+        assert win.viewport._edge_overlay_qimage is not None
 
-    # 1. Edge preview
-    edge_res = win.detection_controller.run_edge_detection()
-    assert edge_res is not None
-    assert win.viewport._edge_overlay_qimage is not None
+        # 2. Contour & Object detection
+        win.right_toolbar.spn_cnt_min_area.setValue(100.0)
+        contours = win.detection_controller.run_contour_detection()
+        assert len(contours) == 2
 
-    # 2. Contour & Object detection
-    win.right_toolbar.spn_cnt_min_area.setValue(100.0)
-    contours = win.detection_controller.run_contour_detection()
-    assert len(contours) == 2
+        objects = win.detection_controller.run_object_counting()
+        assert len(objects) == 2
 
-    objects = win.detection_controller.run_object_counting()
-    assert len(objects) == 2
+        # 3. Open Candidate Review Dialog & deselect one object
+        dlg = DetectionCandidateReviewDialog(
+            circles=win.detection_controller.circle_candidates,
+            lines=win.detection_controller.line_candidates,
+            contours=win.detection_controller.contour_candidates,
+            objects=win.detection_controller.object_candidates,
+        )
+        assert dlg.table.rowCount() == 4
+        # Deselect the last row
+        win.detection_controller.object_candidates[-1].selected = False
+        assert win.detection_controller.selected_candidate_count() == 3
 
-    # 3. Open Candidate Review Dialog & deselect one object
-    dlg = DetectionCandidateReviewDialog(
-        circles=win.detection_controller.circle_candidates,
-        lines=win.detection_controller.line_candidates,
-        contours=win.detection_controller.contour_candidates,
-        objects=win.detection_controller.object_candidates,
-    )
-    assert dlg.table.rowCount() == 4
-    # Deselect the last row
-    win.detection_controller.object_candidates[-1].selected = False
-    assert win.detection_controller.selected_candidate_count() == 3
-
-    # 4. Confirm selected candidates -> converted into calibrated MeasurementRecords
-    created = win.detection_controller.confirm_selected_candidates(
-        contour_target_tool=MeasurementToolType.POLYGON,
-        object_target_tool=MeasurementToolType.POINT,
-    )
-    assert len(created) == 3
-    assert len(win.measurement_engine.records) == 3
-    assert all(r.physical_value is not None for r in created)
-    assert win.detection_controller.total_candidate_count() == 0
+        # 4. Confirm selected candidates -> converted into calibrated MeasurementRecords
+        created = win.detection_controller.confirm_selected_candidates(
+            contour_target_tool=MeasurementToolType.POLYGON,
+            object_target_tool=MeasurementToolType.POINT,
+        )
+        assert len(created) == 3
+        assert len(win.measurement_engine.records) == 3
+        assert all(r.physical_value is not None for r in created)
+        assert win.detection_controller.total_candidate_count() == 0
+    finally:
+        win.close()

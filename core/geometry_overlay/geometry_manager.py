@@ -13,12 +13,15 @@ from typing import Any
 from core.geometry_overlay.geometry_models import (
     SYMMETRIC_DIMENSION_TYPES,
     CircleGeometry,
+    GeometryAppearance,
     GeometryDimensionAnnotation,
     GeometryDimensionDefinition,
+    GeometryLinePattern,
     GeometryObject,
     LineGeometry,
     PointGeometry,
     RectangleGeometry,
+    ReferenceDimensionAssignment,
     default_annotation_placement,
     validate_dimension_compatibility,
 )
@@ -558,16 +561,50 @@ class GeometryManager:
         label: str | None = None,
         color: str | None = None,
         snap_provenance: dict[str, Any] | None = None,
+        appearance: GeometryAppearance | None = None,
+        line_width_px: float | None = None,
+        line_pattern: GeometryLinePattern | str | None = None,
+        opacity: float | None = None,
     ) -> GeometryObject:
-        """Update non-geometric metadata properties (label, color, snap provenance)."""
+        """Update non-geometric metadata properties (label, color, snap provenance, appearance)."""
         idx = self._find_index(geometry_id)
         obj = self._objects[idx]
         if obj.locked:
             raise GeometryLockedError(f"Geometry object {geometry_id} is locked.")
+
+        resolved_appearance: GeometryAppearance | None = None
+        has_partial_appearance = (
+            line_width_px is not None or line_pattern is not None or opacity is not None
+        )
+        if appearance is not None:
+            if not isinstance(appearance, GeometryAppearance):
+                raise ValueError("appearance must be a GeometryAppearance instance.")
+            base_app = appearance
+            if has_partial_appearance:
+                resolved_appearance = GeometryAppearance(
+                    line_width_px=base_app.line_width_px if line_width_px is None else line_width_px,
+                    line_pattern=base_app.line_pattern if line_pattern is None else line_pattern,  # type: ignore[arg-type]
+                    opacity=base_app.opacity if opacity is None else opacity,
+                )
+            else:
+                resolved_appearance = GeometryAppearance(
+                    line_width_px=base_app.line_width_px,
+                    line_pattern=base_app.line_pattern,
+                    opacity=base_app.opacity,
+                )
+        elif has_partial_appearance:
+            cur = obj.appearance
+            resolved_appearance = GeometryAppearance(
+                line_width_px=cur.line_width_px if line_width_px is None else line_width_px,
+                line_pattern=cur.line_pattern if line_pattern is None else line_pattern,  # type: ignore[arg-type]
+                opacity=cur.opacity if opacity is None else opacity,
+            )
+
         no_label = label is None or str(label) == obj.label
         no_color = color is None or str(color) == obj.color
         no_snap = snap_provenance is None or snap_provenance == obj.snap_provenance
-        if no_label and no_color and no_snap:
+        no_appearance = resolved_appearance is None or resolved_appearance == obj.appearance
+        if no_label and no_color and no_snap and no_appearance:
             return copy.deepcopy(obj)
         self._push_undo_snapshot()
         if label is not None:
@@ -576,6 +613,37 @@ class GeometryManager:
             obj.color = str(color)
         if snap_provenance is not None:
             obj.snap_provenance = copy.deepcopy(snap_provenance)
+        if resolved_appearance is not None:
+            obj.appearance = resolved_appearance
+        obj.touch()
+        return copy.deepcopy(obj)
+
+    def set_reference_dimension(
+        self,
+        geometry_id: str,
+        assignment: ReferenceDimensionAssignment | None,
+    ) -> GeometryObject:
+        """Assign, update, or clear a ReferenceDimensionAssignment as one undoable operation."""
+        idx = self._find_index(geometry_id)
+        obj = self._objects[idx]
+        if obj.locked:
+            raise GeometryLockedError(f"Geometry object {geometry_id} is locked.")
+
+        if assignment is not None:
+            if not isinstance(assignment, ReferenceDimensionAssignment):
+                raise ValueError("assignment must be a ReferenceDimensionAssignment instance.")
+            assignment.validate_for_geometry_type(obj.geometry_type)
+            if (
+                obj.reference_dimension is not None
+                and obj.reference_dimension.semantic_key() == assignment.semantic_key()
+            ):
+                return copy.deepcopy(obj)
+        else:
+            if obj.reference_dimension is None:
+                return copy.deepcopy(obj)
+
+        self._push_undo_snapshot()
+        obj.reference_dimension = copy.deepcopy(assignment)
         obj.touch()
         return copy.deepcopy(obj)
 
@@ -605,7 +673,14 @@ class GeometryManager:
         obj.touch()
         return copy.deepcopy(obj)
 
-    def resize_geometry(self, geometry_id: str, handle_index: int, new_point: Point2D) -> GeometryObject:
+    def resize_geometry(
+        self,
+        geometry_id: str,
+        handle_index: int,
+        new_point: Point2D,
+        *,
+        snap_provenance: dict[str, Any] | None = None,
+    ) -> GeometryObject:
         """Resize or reshape a geometry object by dragging a handle to ``new_point``.
 
         Handle indices:
@@ -662,6 +737,20 @@ class GeometryManager:
             obj.origin = Point2D(left, top)
             obj.width = right - left
             obj.height = bottom - top
+
+        if snap_provenance is not None:
+            if isinstance(obj, LineGeometry):
+                existing = dict(obj.snap_provenance) if isinstance(obj.snap_provenance, dict) else {}
+                key = "start" if handle_index == 0 else "end"
+                existing[key] = copy.deepcopy(snap_provenance)
+                obj.snap_provenance = existing
+            elif isinstance(obj, CircleGeometry):
+                existing = dict(obj.snap_provenance) if isinstance(obj.snap_provenance, dict) else {}
+                key = "center" if handle_index == 0 else "edge"
+                existing[key] = copy.deepcopy(snap_provenance)
+                obj.snap_provenance = existing
+            else:
+                obj.snap_provenance = copy.deepcopy(snap_provenance)
 
         obj.touch()
         return copy.deepcopy(obj)

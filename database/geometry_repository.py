@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -12,6 +13,8 @@ from sqlalchemy import delete, select
 
 from core.geometry_overlay.geometry_models import (
     CircleGeometry,
+    GeometryAppearance,
+    GeometryDefinitionSpec,
     GeometryDimensionAnnotation,
     GeometryDimensionDefinition,
     GeometryDimensionType,
@@ -20,6 +23,7 @@ from core.geometry_overlay.geometry_models import (
     LineGeometry,
     PointGeometry,
     RectangleGeometry,
+    ReferenceDimensionAssignment,
 )
 from core.imaging.image_metadata import ImageMetadata
 from core.measurement.coordinate_transform import Point2D
@@ -84,27 +88,180 @@ def _parse_point_dict(raw: Any, field_name: str) -> Point2D:
         raise GeometrySerializationError(f"Invalid coordinate values for '{field_name}'.") from exc
 
 
+def _parse_iso_datetime(raw: Any, field_name: str) -> datetime:
+    if isinstance(raw, datetime):
+        return _ensure_utc(raw)
+    if not isinstance(raw, str) or not raw.strip():
+        raise GeometrySerializationError(f"Malformed ISO datetime for '{field_name}'.")
+    try:
+        parsed = datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise GeometrySerializationError(f"Invalid ISO datetime for '{field_name}': {raw!r}") from exc
+    return _ensure_utc(parsed)
+
+
+def _serialize_definition_spec(spec: GeometryDefinitionSpec) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "input_mode": spec.input_mode.value,
+        "unit": spec.unit.value,
+        "parameters": {k: float(v) for k, v in spec.parameters.items()},
+        "calibration_id": spec.calibration_id,
+        "calibration_version": spec.calibration_version,
+        "created_at": _ensure_utc(spec.created_at).isoformat(),
+        "updated_at": _ensure_utc(spec.updated_at).isoformat(),
+    }
+    if spec.metadata:
+        data["metadata"] = copy.deepcopy(spec.metadata)
+    return data
+
+
+def _deserialize_definition_spec(raw: Any, geometry_type: GeometryType) -> GeometryDefinitionSpec:
+    if not isinstance(raw, dict):
+        raise GeometrySerializationError("definition_spec must be a JSON object.")
+    kwargs: dict[str, Any] = {}
+    if "input_mode" in raw and raw["input_mode"] is not None:
+        kwargs["input_mode"] = raw["input_mode"]
+    if "unit" in raw and raw["unit"] is not None:
+        kwargs["unit"] = raw["unit"]
+    if "parameters" in raw and raw["parameters"] is not None:
+        kwargs["parameters"] = raw["parameters"]
+    if "calibration_id" in raw:
+        kwargs["calibration_id"] = raw["calibration_id"]
+    if "calibration_version" in raw:
+        kwargs["calibration_version"] = raw["calibration_version"]
+    if "created_at" in raw and raw["created_at"] is not None:
+        kwargs["created_at"] = _parse_iso_datetime(raw["created_at"], "definition_spec.created_at")
+    if "updated_at" in raw and raw["updated_at"] is not None:
+        kwargs["updated_at"] = _parse_iso_datetime(raw["updated_at"], "definition_spec.updated_at")
+    if "metadata" in raw and raw["metadata"] is not None:
+        if not isinstance(raw["metadata"], dict):
+            raise GeometrySerializationError("definition_spec.metadata must be a JSON object.")
+        kwargs["metadata"] = raw["metadata"]
+    try:
+        spec = GeometryDefinitionSpec(**kwargs)
+        spec.validate_for_geometry_type(geometry_type)
+        return spec
+    except (TypeError, ValueError) as exc:
+        raise GeometrySerializationError(f"Invalid definition_spec: {exc}") from exc
+
+
+def _serialize_appearance(appearance: GeometryAppearance) -> dict[str, Any]:
+    return {
+        "line_width_px": float(appearance.line_width_px),
+        "line_pattern": appearance.line_pattern.value,
+        "opacity": float(appearance.opacity),
+    }
+
+
+def _deserialize_appearance(raw: Any) -> GeometryAppearance:
+    if not isinstance(raw, dict):
+        raise GeometrySerializationError("appearance must be a JSON object.")
+    kwargs: dict[str, Any] = {}
+    if "line_width_px" in raw and raw["line_width_px"] is not None:
+        kwargs["line_width_px"] = raw["line_width_px"]
+    if "line_pattern" in raw and raw["line_pattern"] is not None:
+        kwargs["line_pattern"] = raw["line_pattern"]
+    if "opacity" in raw and raw["opacity"] is not None:
+        kwargs["opacity"] = raw["opacity"]
+    try:
+        return GeometryAppearance(**kwargs)
+    except (TypeError, ValueError) as exc:
+        raise GeometrySerializationError(f"Invalid appearance: {exc}") from exc
+
+
+def _serialize_reference_dimension(ref: ReferenceDimensionAssignment) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "assigned_value": float(ref.assigned_value),
+        "unit": ref.unit.value,
+        "reference_id": ref.reference_id,
+        "reference_description": ref.reference_description,
+        "reference_source": ref.reference_source,
+        "reference_uncertainty": (
+            float(ref.reference_uncertainty) if ref.reference_uncertainty is not None else None
+        ),
+        "assigned_at": _ensure_utc(ref.assigned_at).isoformat(),
+        "operator_identity": ref.operator_identity,
+        "calibration_id": ref.calibration_id,
+        "calibration_version": ref.calibration_version,
+    }
+    if ref.dimension_property is not None:
+        payload["dimension_property"] = ref.dimension_property.value
+    if ref.certificate_reference:
+        payload["certificate_reference"] = ref.certificate_reference
+    return payload
+
+
+def _deserialize_reference_dimension(raw: Any) -> ReferenceDimensionAssignment:
+    if not isinstance(raw, dict):
+        raise GeometrySerializationError("reference_dimension must be a JSON object.")
+    if "assigned_value" not in raw or "unit" not in raw:
+        raise GeometrySerializationError(
+            "reference_dimension requires 'assigned_value' and 'unit'."
+        )
+    kwargs: dict[str, Any] = {
+        "assigned_value": raw["assigned_value"],
+        "unit": raw["unit"],
+    }
+    for key in (
+        "dimension_property",
+        "reference_id",
+        "reference_description",
+        "reference_source",
+        "certificate_reference",
+        "reference_uncertainty",
+        "operator_identity",
+        "calibration_id",
+        "calibration_version",
+    ):
+        if key in raw and raw[key] is not None:
+            kwargs[key] = raw[key]
+    if "assigned_at" in raw and raw["assigned_at"] is not None:
+        kwargs["assigned_at"] = _parse_iso_datetime(
+            raw["assigned_at"], "reference_dimension.assigned_at"
+        )
+    try:
+        return ReferenceDimensionAssignment(**kwargs)
+    except (TypeError, ValueError) as exc:
+        raise GeometrySerializationError(f"Invalid reference_dimension: {exc}") from exc
+
+
 def serialize_geometry_data(geometry: GeometryObject) -> dict[str, Any]:
     """Serialize coordinates and dimensions of a GeometryObject to a JSON-safe dict."""
     if isinstance(geometry, PointGeometry):
-        return {"x": float(geometry.position.x), "y": float(geometry.position.y)}
-    if isinstance(geometry, LineGeometry):
-        return {
+        payload: dict[str, Any] = {
+            "x": float(geometry.position.x),
+            "y": float(geometry.position.y),
+        }
+    elif isinstance(geometry, LineGeometry):
+        payload = {
             "start": {"x": float(geometry.start.x), "y": float(geometry.start.y)},
             "end": {"x": float(geometry.end.x), "y": float(geometry.end.y)},
         }
-    if isinstance(geometry, CircleGeometry):
-        return {
+    elif isinstance(geometry, CircleGeometry):
+        payload = {
             "center": {"x": float(geometry.center.x), "y": float(geometry.center.y)},
             "radius": float(geometry.radius),
         }
-    if isinstance(geometry, RectangleGeometry):
-        return {
+    elif isinstance(geometry, RectangleGeometry):
+        payload = {
             "origin": {"x": float(geometry.origin.x), "y": float(geometry.origin.y)},
             "width": float(geometry.width),
             "height": float(geometry.height),
         }
-    raise GeometrySerializationError(f"Unsupported geometry object class: {type(geometry).__name__}")
+    else:
+        raise GeometrySerializationError(
+            f"Unsupported geometry object class: {type(geometry).__name__}"
+        )
+
+    if geometry.definition_spec is not None:
+        payload["definition_spec"] = _serialize_definition_spec(geometry.definition_spec)
+    if geometry.appearance is not None and geometry.appearance != GeometryAppearance():
+        payload["appearance"] = _serialize_appearance(geometry.appearance)
+    if geometry.reference_dimension is not None:
+        payload["reference_dimension"] = _serialize_reference_dimension(
+            geometry.reference_dimension
+        )
+    return payload
 
 
 def deserialize_geometry_object(
@@ -162,6 +319,16 @@ def deserialize_geometry_object(
         common_kwargs["created_at"] = _ensure_utc(created_at)
     if updated_at is not None:
         common_kwargs["updated_at"] = _ensure_utc(updated_at)
+    if "definition_spec" in data and data["definition_spec"] is not None:
+        common_kwargs["definition_spec"] = _deserialize_definition_spec(
+            data["definition_spec"], g_type
+        )
+    if "appearance" in data and data["appearance"] is not None:
+        common_kwargs["appearance"] = _deserialize_appearance(data["appearance"])
+    if "reference_dimension" in data and data["reference_dimension"] is not None:
+        common_kwargs["reference_dimension"] = _deserialize_reference_dimension(
+            data["reference_dimension"]
+        )
 
     try:
         if g_type == GeometryType.POINT:

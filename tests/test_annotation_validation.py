@@ -368,19 +368,22 @@ def test_persistence_image_switching_rollback_and_legacy_compat(tmp_path: Path) 
 
 def test_legacy_project_without_annotations_loads_cleanly(tmp_path: Path) -> None:
     db = DatabaseSessionManager(tmp_path / "legacy.db")
-    ImageRecordRepository(db).upsert(meta := ImageMetadata(width=400, height=300, filename="legacy.png"))
-    repo = GeometryRepository(db)
-    scenario = build_points_scenario()
-    # Persist geometries & definitions WITHOUT annotations (legacy state)
-    repo.replace_image_geometry_state(
-        meta.image_id,
-        list(scenario.geometries[:2]),
-        list(scenario.definitions[:1]),
-        None,
-        image_metadata=meta,
-    )
-    loaded_anns = repo.list_annotations_by_image(meta.image_id)
-    assert loaded_anns == []
+    try:
+        ImageRecordRepository(db).upsert(meta := ImageMetadata(width=400, height=300, filename="legacy.png"))
+        repo = GeometryRepository(db)
+        scenario = build_points_scenario()
+        # Persist geometries & definitions WITHOUT annotations (legacy state)
+        repo.replace_image_geometry_state(
+            meta.image_id,
+            list(scenario.geometries[:2]),
+            list(scenario.definitions[:1]),
+            None,
+            image_metadata=meta,
+        )
+        loaded_anns = repo.list_annotations_by_image(meta.image_id)
+        assert loaded_anns == []
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------------------

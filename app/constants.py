@@ -91,6 +91,28 @@ class MeasurementToolType(StrEnum):
     FREEHAND_AREA = "freehand_area"
 
 
+SNAP_ENABLED_MEASUREMENT_TOOLS: frozenset[MeasurementToolType] = frozenset(
+    {
+        MeasurementToolType.POINT,
+        MeasurementToolType.DISTANCE,
+        MeasurementToolType.HORIZONTAL_DISTANCE,
+        MeasurementToolType.VERTICAL_DISTANCE,
+        MeasurementToolType.RECTANGLE,
+        MeasurementToolType.ELLIPSE,
+        MeasurementToolType.CIRCLE_CENTER,
+        MeasurementToolType.RADIUS,
+        MeasurementToolType.DIAMETER,
+        MeasurementToolType.ANGLE,
+        MeasurementToolType.PARALLEL_LINE,
+        MeasurementToolType.CIRCLE_THREE_POINT,
+        MeasurementToolType.ARC,
+        MeasurementToolType.POLYLINE,
+        MeasurementToolType.POLYGON,
+        MeasurementToolType.CALIBRATE,
+    }
+)
+
+
 class DetectionMethod(StrEnum):
     """Automated computer vision detection methods."""
 

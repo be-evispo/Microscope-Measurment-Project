@@ -8,11 +8,18 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QColorDialog, QMessageBox, QWidget
 
-from app.constants import MeasurementToolType, MeasurementUnit, Palette
+from app.constants import (
+    SNAP_ENABLED_MEASUREMENT_TOOLS,
+    MeasurementToolType,
+    MeasurementUnit,
+    Palette,
+)
+
 from core.calibration.calibration_engine import CalibrationEngine
 from core.calibration.calibration_models import CalibrationSnapshot
 from core.drafting_assistance import (
     MeasurementPointAcquisitionMethod,
+    MeasurementPointProvenance,
     serialize_measurement_geometry_references,
 )
 from core.imaging.image_manager import ImageManager
@@ -169,28 +176,21 @@ class MeasurementController(QObject):
             self.status_bar.showMessage(f"Measurement skipped: {exc}")
             return None
 
-        if tool in (
-            MeasurementToolType.POINT,
-            MeasurementToolType.DISTANCE,
-            MeasurementToolType.HORIZONTAL_DISTANCE,
-            MeasurementToolType.VERTICAL_DISTANCE,
-            MeasurementToolType.RECTANGLE,
-            MeasurementToolType.ELLIPSE,
-            MeasurementToolType.CIRCLE_CENTER,
-            MeasurementToolType.RADIUS,
-            MeasurementToolType.DIAMETER,
-            MeasurementToolType.ANGLE,
-            MeasurementToolType.PARALLEL_LINE,
-        ):
+        if tool in SNAP_ENABLED_MEASUREMENT_TOOLS:
             prov_tuple = getattr(self.viewport, "last_measurement_commit_provenance", ())
-            if prov_tuple and any(
-                p.acquisition_method
-                in (
-                    MeasurementPointAcquisitionMethod.GEOMETRY_REFERENCE,
-                    MeasurementPointAcquisitionMethod.TRACKING_CONSTRAINT,
-                    MeasurementPointAcquisitionMethod.ORTHO_CONSTRAINT,
+            if (
+                isinstance(prov_tuple, (tuple, list))
+                and len(prov_tuple) == len(points)
+                and all(isinstance(p, MeasurementPointProvenance) for p in prov_tuple)
+                and any(
+                    p.acquisition_method
+                    in (
+                        MeasurementPointAcquisitionMethod.GEOMETRY_REFERENCE,
+                        MeasurementPointAcquisitionMethod.TRACKING_CONSTRAINT,
+                        MeasurementPointAcquisitionMethod.ORTHO_CONSTRAINT,
+                    )
+                    for p in prov_tuple
                 )
-                for p in prov_tuple
             ):
                 record.parameters["geometry_references"] = serialize_measurement_geometry_references(
                     prov_tuple

@@ -54,6 +54,7 @@ class LeftToolbarPanel(QWidget):
     # Viewport & Navigation signals
     tool_selected = Signal(MeasurementToolType)
     geometry_tool_selected = Signal(object)
+    geometry_inspector_toggled = Signal(bool)
     osnap_settings_changed = Signal(object)
     ortho_settings_changed = Signal(object)
     ost_settings_changed = Signal(object)
@@ -343,6 +344,16 @@ class LeftToolbarPanel(QWidget):
             )
             self._geometry_buttons[mode] = btn
             grid.addWidget(btn, row, col)
+
+        self.btn_geometry_inspector = self._style_button(QPushButton("Exact Dimensions"))
+        self.btn_geometry_inspector.setCheckable(True)
+        self.btn_geometry_inspector.setChecked(False)
+        self.btn_geometry_inspector.setToolTip(
+            "Open Geometry Inspector for exact numeric dimensions, refinement, appearance, "
+            "and reference dimensions (Ctrl+Shift+G)"
+        )
+        self.btn_geometry_inspector.toggled.connect(self.geometry_inspector_toggled.emit)
+        grid.addWidget(self.btn_geometry_inspector, 2, 1)
 
         osnap_row = QHBoxLayout()
         osnap_row.setContentsMargins(0, 4, 0, 0)
@@ -813,3 +824,9 @@ class LeftToolbarPanel(QWidget):
         self.btn_select.setChecked(mode == MeasurementToolType.SELECT)
         self.btn_pan.setChecked(mode == MeasurementToolType.PAN)
         self.tool_selected.emit(mode)
+
+    def set_geometry_inspector_visible(self, visible: bool) -> None:
+        """Synchronize the Exact Dimensions / Geometry Inspector toggle without signal loops."""
+        self.btn_geometry_inspector.blockSignals(True)
+        self.btn_geometry_inspector.setChecked(bool(visible))
+        self.btn_geometry_inspector.blockSignals(False)

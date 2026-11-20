@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from typing import Any, Collection, Mapping
 
 from PySide6.QtCore import QObject, Signal
@@ -21,6 +22,7 @@ from core.drafting_assistance import (
     AcquiredGeometryReference,
     ConstraintPipeline,
     DraftingPointResolution,
+    WinningConstraint,
     GeometryReferenceImageError,
     ReferenceAcquisitionContext,
     SnapCandidate,
@@ -33,18 +35,30 @@ from core.drafting_assistance import (
 from core.geometry_overlay import (
     AnnotationGeometryGenerator,
     CircleGeometry,
+    ConstructionResult,
+    ConstructionStatus,
     DimensionStatus,
     GeneratedAnnotationGeometry,
+    GeometryAppearance,
     GeometryCalculator,
+    GeometryConstructionEngine,
+    GeometryConstructionError,
     GeometryDimension,
     GeometryDimensionAnnotation,
     GeometryDimensionDefinition,
     GeometryDimensionType,
+    GeometryInputMode,
+    GeometryLinePattern,
     GeometryManager,
     GeometryObject,
+    LineAngleRelationship,
     LineGeometry,
     PointGeometry,
     RectangleGeometry,
+    ReferenceAngleResult,
+    ReferenceDimensionAssignment,
+    ReferenceLineSnapshot,
+    compute_reference_line_angle,
     create_default_annotation,
     normalize_dimension_geometries,
 )
@@ -105,6 +119,7 @@ class GeometryController(QObject):
         self.edge_snap_controller = edge_snap_controller
         self.manager = geometry_manager if geometry_manager is not None else GeometryManager()
         self.calculator = geometry_calculator if geometry_calculator is not None else GeometryCalculator()
+        self.constructor = GeometryConstructionEngine()
         self.annotation_generator = AnnotationGeometryGenerator()
 
         self._active_image: ImageMetadata | None = None
@@ -210,7 +225,7 @@ class GeometryController(QObject):
             if self._selected_annotation_id not in existing_ann_ids:
                 self._selected_annotation_id = None
                 self.annotation_selection_changed.emit(None)
-        self.recalculate_all_dimensions()
+        self.recalculate_all_dimensions(emit_signal=False)
         self.geometries_changed.emit()
         self._emit_dirty_if_changed()
 
@@ -489,6 +504,679 @@ class GeometryController(QObject):
         assert isinstance(created, RectangleGeometry)
         return created
 
+    # ------------------------------------------------------------------
+    # Exact Numeric Construction & Refinement (Phase 6.10.3)
+    # ------------------------------------------------------------------
+
+    def _resolve_construction_calibration(
+        self, calibration: CalibrationSnapshot | None = None
+    ) -> CalibrationSnapshot | None:
+        snap, _ = self._active_calibration_snapshot_and_unit(calibration)
+        return snap
+
+    @staticmethod
+    def _resolution_to_provenance(resolution: DraftingPointResolution) -> dict[str, Any]:
+        """Record constraint provenance from an already-resolved DraftingPointResolution without raster snapping."""
+        winner = resolution.winning_constraint
+        resolved = {
+            "x": float(resolution.resolved_position.x),
+            "y": float(resolution.resolved_position.y),
+        }
+        if winner == WinningConstraint.OSNAP:
+            mode = resolution.snap_result.snap_mode
+            return {
+                "snapped": True,
+                "source": "osnap",
+                "snap_mode": mode.value if mode is not None else "unknown",
+                "geometry_id": resolution.snap_result.geometry_id,
+                "resolved_px": resolved,
+            }
+        if winner == WinningConstraint.OST_INTERSECTION:
+            ref_ids = (
+                list(resolution.tracking_result.reference_ids)
+                if resolution.tracking_result is not None
+                else []
+            )
+            return {
+                "snapped": True,
+                "source": "ost_intersection",
+                "reference_ids": ref_ids,
+                "resolved_px": resolved,
+            }
+        if winner == WinningConstraint.OST_GUIDE:
+            ref_ids = (
+                list(resolution.tracking_result.reference_ids)
+                if resolution.tracking_result is not None
+                else []
+            )
+            axis = (
+                resolution.tracking_result.axis.value
+                if resolution.tracking_result is not None
+                else "none"
+            )
+            return {
+                "snapped": True,
+                "source": "ost_guide",
+                "axis": axis,
+                "reference_ids": ref_ids,
+                "resolved_px": resolved,
+            }
+        return {
+            "snapped": False,
+            "source": "raw_viewport_pick",
+            "resolved_px": resolved,
+        }
+
+    def preview_numeric_point(
+        self,
+        position: Point2D,
+        *,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_position: bool = False,
+        position_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+    ) -> ConstructionResult:
+        """Build an exact PointGeometry preview without mutating GeometryManager."""
+        if unit == MeasurementUnit.PIXEL and snap_position:
+            p0, prov = self.snap_point_optional(
+                position, enabled=True, resolution=position_resolution
+            )
+        elif position_resolution is not None:
+            p0 = position
+            prov = self._resolution_to_provenance(position_resolution)
+        else:
+            p0, prov = position, {}
+        cal = self._resolve_construction_calibration(calibration)
+        return self.constructor.construct_point(
+            p0,
+            unit=unit,
+            calibration=cal,
+            input_mode=input_mode,
+            label=label,
+            color=color,
+            snap_provenance=prov,
+        )
+
+    def preview_numeric_line(
+        self,
+        start: Point2D,
+        length: float,
+        angle_deg: float,
+        *,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_start: bool = False,
+        start_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+        angle_in_physical_space: bool = False,
+    ) -> ConstructionResult:
+        """Build an exact LineGeometry preview without mutating GeometryManager."""
+        if snap_start:
+            p0, prov0 = self.snap_point_optional(
+                start, enabled=True, resolution=start_resolution
+            )
+            prov = {"start": prov0}
+        elif start_resolution is not None:
+            p0 = start
+            prov = {"start": self._resolution_to_provenance(start_resolution)}
+        else:
+            p0 = start
+            prov = {}
+        cal = self._resolve_construction_calibration(calibration)
+        return self.constructor.construct_line(
+            p0,
+            length,
+            angle_deg,
+            unit=unit,
+            calibration=cal,
+            input_mode=input_mode,
+            angle_in_physical_space=angle_in_physical_space,
+            label=label,
+            color=color,
+            snap_provenance=prov,
+        )
+
+    def capture_reference_line_snapshot(self, geometry_id: str) -> ReferenceLineSnapshot:
+        """Capture an immutable point-in-time snapshot of an existing non-degenerate LineGeometry."""
+        try:
+            geom = self.manager.get_geometry(geometry_id)
+        except KeyError as exc:
+            raise GeometryConstructionError(
+                ConstructionStatus.INVALID_PARAMETER,
+                f"Reference geometry '{geometry_id}' does not exist.",
+            ) from exc
+        if not isinstance(geom, LineGeometry):
+            raise GeometryConstructionError(
+                ConstructionStatus.UNSUPPORTED_GEOMETRY_TYPE,
+                f"Reference geometry '{geometry_id}' must be a LineGeometry, got {type(geom).__name__}.",
+            )
+        if not geom.visible:
+            raise GeometryConstructionError(
+                ConstructionStatus.INVALID_PARAMETER,
+                f"Reference line '{geometry_id}' is hidden and cannot be selected.",
+            )
+        angle_res = compute_reference_line_angle(
+            geom,
+            LineAngleRelationship.PARALLEL,
+            angle_in_physical_space=False,
+        )
+        active_img_id = self._active_image.image_id if self._active_image is not None else None
+        return ReferenceLineSnapshot(
+            geometry_id=geom.geometry_id,
+            image_id=active_img_id,
+            start=Point2D(geom.start.x, geom.start.y),
+            end=Point2D(geom.end.x, geom.end.y),
+            reference_orientation_deg=angle_res.reference_orientation_deg,
+        )
+
+    def _validate_reference_line_snapshot(self, reference: ReferenceLineSnapshot) -> LineGeometry:
+        """Reject cross-image, deleted, non-line, or modified reference-line snapshots."""
+        if not isinstance(reference, ReferenceLineSnapshot):
+            raise GeometryConstructionError(
+                ConstructionStatus.INVALID_PARAMETER,
+                f"Expected ReferenceLineSnapshot, got {type(reference).__name__}.",
+            )
+        active_img_id = self._active_image.image_id if self._active_image is not None else None
+        if reference.image_id != active_img_id:
+            raise GeometryConstructionError(
+                ConstructionStatus.INVALID_PARAMETER,
+                f"Reference line '{reference.geometry_id}' belongs to image '{reference.image_id}', "
+                f"not active image '{active_img_id}'.",
+            )
+        try:
+            current = self.manager.get_geometry(reference.geometry_id)
+        except KeyError as exc:
+            raise GeometryConstructionError(
+                ConstructionStatus.INVALID_PARAMETER,
+                f"Reference line '{reference.geometry_id}' has been deleted.",
+            ) from exc
+        if not isinstance(current, LineGeometry):
+            raise GeometryConstructionError(
+                ConstructionStatus.UNSUPPORTED_GEOMETRY_TYPE,
+                f"Reference geometry '{reference.geometry_id}' is no longer a LineGeometry.",
+            )
+        if not (
+            math.isclose(current.start.x, reference.start.x, abs_tol=1e-12)
+            and math.isclose(current.start.y, reference.start.y, abs_tol=1e-12)
+            and math.isclose(current.end.x, reference.end.x, abs_tol=1e-12)
+            and math.isclose(current.end.y, reference.end.y, abs_tol=1e-12)
+        ):
+            raise GeometryConstructionError(
+                ConstructionStatus.INVALID_PARAMETER,
+                f"Reference line '{reference.geometry_id}' was modified after snapshot acquisition.",
+            )
+        if (
+            math.hypot(current.end.x - current.start.x, current.end.y - current.start.y)
+            <= GeometryConstructionEngine.DEGENERATE_TOL
+        ):
+            raise GeometryConstructionError(
+                ConstructionStatus.INVALID_PARAMETER,
+                f"Reference line '{reference.geometry_id}' is degenerate (zero length).",
+            )
+        return current
+
+    def preview_numeric_line_from_reference(
+        self,
+        start: Point2D,
+        length: float,
+        reference: ReferenceLineSnapshot,
+        relationship: LineAngleRelationship | str,
+        *,
+        direction: int = 1,
+        angular_offset_deg: float = 0.0,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_start: bool = False,
+        start_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.HYBRID,
+        angle_in_physical_space: bool = False,
+    ) -> ConstructionResult:
+        """Preview exact line construction referenced to a validated LineGeometry snapshot."""
+        self._validate_reference_line_snapshot(reference)
+        if snap_start:
+            p0, prov0 = self.snap_point_optional(
+                start, enabled=True, resolution=start_resolution
+            )
+            prov = {"start": prov0}
+        elif start_resolution is not None:
+            p0 = start
+            prov = {"start": self._resolution_to_provenance(start_resolution)}
+        else:
+            p0 = start
+            prov = {}
+        cal = self._resolve_construction_calibration(calibration)
+        return self.constructor.construct_line_from_reference(
+            p0,
+            length,
+            reference,
+            relationship,
+            direction=direction,
+            angular_offset_deg=angular_offset_deg,
+            unit=unit,
+            calibration=cal,
+            input_mode=input_mode,
+            angle_in_physical_space=angle_in_physical_space,
+            label=label,
+            color=color,
+            snap_provenance=prov,
+        )
+
+    def commit_numeric_line_from_reference(
+        self,
+        start: Point2D,
+        length: float,
+        reference: ReferenceLineSnapshot,
+        relationship: LineAngleRelationship | str,
+        *,
+        direction: int = 1,
+        angular_offset_deg: float = 0.0,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_start: bool = False,
+        select: bool = False,
+        start_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.HYBRID,
+        angle_in_physical_space: bool = False,
+    ) -> LineGeometry:
+        """Validate, construct, and commit a reference-angled LineGeometry in one Undo entry."""
+        res = self.preview_numeric_line_from_reference(
+            start,
+            length,
+            reference,
+            relationship,
+            direction=direction,
+            angular_offset_deg=angular_offset_deg,
+            unit=unit,
+            calibration=calibration,
+            label=label,
+            color=color,
+            snap_start=snap_start,
+            start_resolution=start_resolution,
+            input_mode=input_mode,
+            angle_in_physical_space=angle_in_physical_space,
+        )
+        committed = self.commit_construction(res, select=select)
+        assert isinstance(committed, LineGeometry)
+        return committed
+
+    def preview_numeric_circle(
+        self,
+        center: Point2D,
+        *,
+        radius: float | None = None,
+        diameter: float | None = None,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_center: bool = False,
+        center_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+    ) -> ConstructionResult:
+        """Build an exact CircleGeometry preview without mutating GeometryManager."""
+        if snap_center:
+            c0, prov = self.snap_point_optional(
+                center, enabled=True, resolution=center_resolution
+            )
+        elif center_resolution is not None:
+            c0 = center
+            prov = {"center": self._resolution_to_provenance(center_resolution)}
+        else:
+            c0 = center
+            prov = {}
+        cal = self._resolve_construction_calibration(calibration)
+        return self.constructor.construct_circle(
+            c0,
+            radius=radius,
+            diameter=diameter,
+            unit=unit,
+            calibration=cal,
+            input_mode=input_mode,
+            label=label,
+            color=color,
+            snap_provenance=prov,
+        )
+
+    def preview_numeric_rectangle(
+        self,
+        origin: Point2D,
+        width: float,
+        height: float,
+        *,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_origin: bool = False,
+        origin_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+    ) -> ConstructionResult:
+        """Build an exact axis-aligned RectangleGeometry preview without mutating GeometryManager."""
+        if snap_origin:
+            o0, prov = self.snap_point_optional(
+                origin, enabled=True, resolution=origin_resolution
+            )
+        elif origin_resolution is not None:
+            o0 = origin
+            prov = self._resolution_to_provenance(origin_resolution)
+        else:
+            o0 = origin
+            prov = {}
+        cal = self._resolve_construction_calibration(calibration)
+        return self.constructor.construct_rectangle(
+            o0,
+            width,
+            height,
+            unit=unit,
+            calibration=cal,
+            input_mode=input_mode,
+            label=label,
+            color=color,
+            snap_provenance=prov,
+        )
+
+    def preview_refine_geometry(
+        self,
+        geometry_id: str,
+        *,
+        x: float | None = None,
+        y: float | None = None,
+        start_x: float | None = None,
+        start_y: float | None = None,
+        length: float | None = None,
+        angle_deg: float | None = None,
+        center_x: float | None = None,
+        center_y: float | None = None,
+        radius: float | None = None,
+        diameter: float | None = None,
+        origin_x: float | None = None,
+        origin_y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.HYBRID,
+        angle_in_physical_space: bool = False,
+    ) -> ConstructionResult:
+        """Preview exact numeric refinement of an existing geometry without mutating GeometryManager."""
+        existing = self.manager.get_geometry(geometry_id)
+        if existing is None:
+            raise KeyError(f"Unknown geometry_id: '{geometry_id}'.")
+        cal = self._resolve_construction_calibration(calibration)
+        if isinstance(existing, PointGeometry):
+            return self.constructor.refine_point(
+                existing,
+                x=x,
+                y=y,
+                unit=unit,
+                calibration=cal,
+                input_mode=input_mode,
+            )
+        if isinstance(existing, LineGeometry):
+            return self.constructor.refine_line(
+                existing,
+                start_x=start_x,
+                start_y=start_y,
+                length=length,
+                angle_deg=angle_deg,
+                unit=unit,
+                calibration=cal,
+                input_mode=input_mode,
+                angle_in_physical_space=angle_in_physical_space,
+            )
+        if isinstance(existing, CircleGeometry):
+            return self.constructor.refine_circle(
+                existing,
+                center_x=center_x,
+                center_y=center_y,
+                radius=radius,
+                diameter=diameter,
+                unit=unit,
+                calibration=cal,
+                input_mode=input_mode,
+            )
+        if isinstance(existing, RectangleGeometry):
+            return self.constructor.refine_rectangle(
+                existing,
+                origin_x=origin_x,
+                origin_y=origin_y,
+                width=width,
+                height=height,
+                unit=unit,
+                calibration=cal,
+                input_mode=input_mode,
+            )
+        raise GeometryConstructionError(
+            ConstructionStatus.UNSUPPORTED_GEOMETRY_TYPE,
+            f"Exact refinement is not supported for geometry type '{existing.geometry_type.value}'.",
+        )
+
+    @staticmethod
+    def _geometries_numerically_identical(a: GeometryObject, b: GeometryObject) -> bool:
+        if type(a) is not type(b):
+            return False
+        if isinstance(a, PointGeometry) and isinstance(b, PointGeometry):
+            return a.position == b.position and a.snap_provenance == b.snap_provenance
+        if isinstance(a, LineGeometry) and isinstance(b, LineGeometry):
+            return a.start == b.start and a.end == b.end and a.snap_provenance == b.snap_provenance
+        if isinstance(a, CircleGeometry) and isinstance(b, CircleGeometry):
+            return (
+                a.center == b.center
+                and a.radius == b.radius
+                and a.snap_provenance == b.snap_provenance
+            )
+        if isinstance(a, RectangleGeometry) and isinstance(b, RectangleGeometry):
+            return (
+                a.origin == b.origin
+                and a.width == b.width
+                and a.height == b.height
+                and a.snap_provenance == b.snap_provenance
+            )
+        return False
+
+    def commit_construction(
+        self,
+        result: ConstructionResult,
+        *,
+        select: bool = False,
+    ) -> GeometryObject:
+        """Commit a validated ConstructionResult in one undoable operation."""
+        if result.status != ConstructionStatus.VALID:
+            raise GeometryConstructionError(
+                result.status,
+                f"Cannot commit construction with status '{result.status.value}'.",
+            )
+        existing: GeometryObject | None = None
+        try:
+            existing = self.manager.get_geometry(result.geometry.geometry_id)
+        except KeyError:
+            existing = None
+        if existing is not None:
+            if self._geometries_numerically_identical(existing, result.geometry):
+                return existing
+            committed = self.manager.update_geometry(result.geometry)
+        else:
+            committed = self.manager.add_geometry(result.geometry, select=select)
+        self._after_mutation()
+        return committed
+
+    def commit_numeric_point(
+        self,
+        position: Point2D,
+        *,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_position: bool = False,
+        select: bool = False,
+        position_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+    ) -> PointGeometry:
+        res = self.preview_numeric_point(
+            position,
+            unit=unit,
+            calibration=calibration,
+            label=label,
+            color=color,
+            snap_position=snap_position,
+            position_resolution=position_resolution,
+            input_mode=input_mode,
+        )
+        committed = self.commit_construction(res, select=select)
+        assert isinstance(committed, PointGeometry)
+        return committed
+
+    def commit_numeric_line(
+        self,
+        start: Point2D,
+        length: float,
+        angle_deg: float,
+        *,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_start: bool = False,
+        select: bool = False,
+        start_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+        angle_in_physical_space: bool = False,
+    ) -> LineGeometry:
+        res = self.preview_numeric_line(
+            start,
+            length,
+            angle_deg,
+            unit=unit,
+            calibration=calibration,
+            label=label,
+            color=color,
+            snap_start=snap_start,
+            start_resolution=start_resolution,
+            input_mode=input_mode,
+            angle_in_physical_space=angle_in_physical_space,
+        )
+        committed = self.commit_construction(res, select=select)
+        assert isinstance(committed, LineGeometry)
+        return committed
+
+    def commit_numeric_circle(
+        self,
+        center: Point2D,
+        *,
+        radius: float | None = None,
+        diameter: float | None = None,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_center: bool = False,
+        select: bool = False,
+        center_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+    ) -> CircleGeometry:
+        res = self.preview_numeric_circle(
+            center,
+            radius=radius,
+            diameter=diameter,
+            unit=unit,
+            calibration=calibration,
+            label=label,
+            color=color,
+            snap_center=snap_center,
+            center_resolution=center_resolution,
+            input_mode=input_mode,
+        )
+        committed = self.commit_construction(res, select=select)
+        assert isinstance(committed, CircleGeometry)
+        return committed
+
+    def commit_numeric_rectangle(
+        self,
+        origin: Point2D,
+        width: float,
+        height: float,
+        *,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        label: str = "",
+        color: str = "#38BDF8",
+        snap_origin: bool = False,
+        select: bool = False,
+        origin_resolution: DraftingPointResolution | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.NUMERIC,
+    ) -> RectangleGeometry:
+        res = self.preview_numeric_rectangle(
+            origin,
+            width,
+            height,
+            unit=unit,
+            calibration=calibration,
+            label=label,
+            color=color,
+            snap_origin=snap_origin,
+            origin_resolution=origin_resolution,
+            input_mode=input_mode,
+        )
+        committed = self.commit_construction(res, select=select)
+        assert isinstance(committed, RectangleGeometry)
+        return committed
+
+    def refine_geometry(
+        self,
+        geometry_id: str,
+        *,
+        x: float | None = None,
+        y: float | None = None,
+        start_x: float | None = None,
+        start_y: float | None = None,
+        length: float | None = None,
+        angle_deg: float | None = None,
+        center_x: float | None = None,
+        center_y: float | None = None,
+        radius: float | None = None,
+        diameter: float | None = None,
+        origin_x: float | None = None,
+        origin_y: float | None = None,
+        width: float | None = None,
+        height: float | None = None,
+        unit: MeasurementUnit | str = MeasurementUnit.PIXEL,
+        calibration: CalibrationSnapshot | None = None,
+        input_mode: GeometryInputMode = GeometryInputMode.HYBRID,
+        angle_in_physical_space: bool = False,
+    ) -> GeometryObject:
+        res = self.preview_refine_geometry(
+            geometry_id,
+            x=x,
+            y=y,
+            start_x=start_x,
+            start_y=start_y,
+            length=length,
+            angle_deg=angle_deg,
+            center_x=center_x,
+            center_y=center_y,
+            radius=radius,
+            diameter=diameter,
+            origin_x=origin_x,
+            origin_y=origin_y,
+            width=width,
+            height=height,
+            unit=unit,
+            calibration=calibration,
+            input_mode=input_mode,
+            angle_in_physical_space=angle_in_physical_space,
+        )
+        return self.commit_construction(res)
+
     def update_geometry(self, geometry: GeometryObject) -> GeometryObject:
         updated = self.manager.update_geometry(geometry)
         self._after_mutation()
@@ -522,9 +1210,15 @@ class GeometryController(QObject):
         new_point: Point2D,
         *,
         snap: bool = False,
+        resolution: DraftingPointResolution | None = None,
     ) -> GeometryObject:
-        pt, _ = self.snap_point_optional(new_point, enabled=snap)
-        resized = self.manager.resize_geometry(geometry_id, handle_index, pt)
+        pt, prov = self.snap_point_optional(new_point, enabled=snap, resolution=resolution)
+        resized = self.manager.resize_geometry(
+            geometry_id,
+            handle_index,
+            pt,
+            snap_provenance=prov if (snap or resolution is not None) else None,
+        )
         self._after_mutation()
         return resized
 
@@ -535,16 +1229,83 @@ class GeometryController(QObject):
         label: str | None = None,
         color: str | None = None,
         snap_provenance: dict[str, Any] | None = None,
+        appearance: GeometryAppearance | None = None,
+        line_width_px: float | None = None,
+        line_pattern: GeometryLinePattern | str | None = None,
+        opacity: float | None = None,
     ) -> GeometryObject:
         before = self.manager.get_geometry(geometry_id)
         updated = self.manager.update_properties(
-            geometry_id, label=label, color=color, snap_provenance=snap_provenance
+            geometry_id,
+            label=label,
+            color=color,
+            snap_provenance=snap_provenance,
+            appearance=appearance,
+            line_width_px=line_width_px,
+            line_pattern=line_pattern,
+            opacity=opacity,
         )
         if (
             updated.label == before.label
             and updated.color == before.color
             and updated.snap_provenance == before.snap_provenance
+            and updated.appearance == before.appearance
         ):
+            return updated
+        self._after_mutation()
+        return updated
+
+    def assign_reference_dimension(
+        self,
+        geometry_id: str,
+        assignment: ReferenceDimensionAssignment,
+        *,
+        calibration: CalibrationSnapshot | None = None,
+    ) -> GeometryObject:
+        """Assign or update traceable reference-dimension metadata without altering geometry or calibration."""
+        if not isinstance(assignment, ReferenceDimensionAssignment):
+            raise ValueError("assignment must be a ReferenceDimensionAssignment instance.")
+
+        cal_snap = self._resolve_construction_calibration(calibration)
+        resolved = ReferenceDimensionAssignment(
+            assigned_value=assignment.assigned_value,
+            unit=assignment.unit,
+            dimension_property=assignment.dimension_property,
+            reference_id=assignment.reference_id,
+            reference_description=assignment.reference_description,
+            reference_source=assignment.reference_source,
+            certificate_reference=assignment.certificate_reference,
+            reference_uncertainty=assignment.reference_uncertainty,
+            assigned_at=assignment.assigned_at,
+            operator_identity=assignment.operator_identity,
+            calibration_id=(
+                assignment.calibration_id
+                if assignment.calibration_id is not None
+                else (cal_snap.calibration_id if cal_snap is not None else None)
+            ),
+            calibration_version=(
+                assignment.calibration_version
+                if assignment.calibration_version is not None
+                else (cal_snap.version if cal_snap is not None else None)
+            ),
+        )
+        before = self.manager.get_geometry(geometry_id)
+        updated = self.manager.set_reference_dimension(geometry_id, resolved)
+        if (
+            before.reference_dimension is not None
+            and updated.reference_dimension is not None
+            and before.reference_dimension.semantic_key()
+            == updated.reference_dimension.semantic_key()
+        ):
+            return updated
+        self._after_mutation()
+        return updated
+
+    def clear_reference_dimension(self, geometry_id: str) -> GeometryObject:
+        """Clear any ReferenceDimensionAssignment on `geometry_id` in one undoable operation."""
+        before = self.manager.get_geometry(geometry_id)
+        updated = self.manager.set_reference_dimension(geometry_id, None)
+        if before.reference_dimension is None and updated.reference_dimension is None:
             return updated
         self._after_mutation()
         return updated
@@ -834,6 +1595,7 @@ class GeometryController(QObject):
         *,
         calibration: CalibrationSnapshot | None = None,
         target_unit: MeasurementUnit | None = None,
+        emit_signal: bool = True,
     ) -> list[GeometryDimension]:
         """Recalculate intrinsic and user-defined dimensions without altering coordinates."""
         snap, unit = self._active_calibration_snapshot_and_unit(calibration, target_unit)
@@ -855,7 +1617,8 @@ class GeometryController(QObject):
             results.append(self._evaluate_definition(defn, snap, unit))
 
         self._cached_dimensions = results
-        self.dimensions_recalculated.emit(results)
+        if emit_signal:
+            self.dimensions_recalculated.emit(results)
         return results
 
     def _evaluate_definition(

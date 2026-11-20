@@ -7,6 +7,7 @@ This module has zero dependencies on PySide6, Qt, or database layers.
 
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from enum import Enum
 from typing import Any
 from uuid import uuid4
 
+from app.constants import MeasurementUnit
 from core.measurement.coordinate_transform import Point2D
 
 
@@ -68,6 +70,330 @@ class DimensionStatus(str, Enum):
     INVALID_REFERENCE = "invalid_reference"
 
 
+class GeometryInputMode(str, Enum):
+    """How a geometry primitive's dimensions were defined."""
+
+    INTERACTIVE = "interactive"
+    NUMERIC = "numeric"
+    HYBRID = "hybrid"
+
+
+class GeometryLinePattern(str, Enum):
+    """Supported stroke line patterns for geometry overlay rendering."""
+
+    CONTINUOUS = "continuous"
+    DASHED = "dashed"
+    DOTTED = "dotted"
+
+
+class ReferenceDimensionProperty(str, Enum):
+    """Explicit geometric property targeted by a ReferenceDimensionAssignment."""
+
+    LENGTH = "length"
+    RADIUS = "radius"
+    DIAMETER = "diameter"
+    WIDTH = "width"
+    HEIGHT = "height"
+
+
+ALLOWED_REFERENCE_PROPERTIES_BY_TYPE: dict[GeometryType, tuple[ReferenceDimensionProperty, ...]] = {
+    GeometryType.POINT: (),
+    GeometryType.LINE: (ReferenceDimensionProperty.LENGTH,),
+    GeometryType.CIRCLE: (
+        ReferenceDimensionProperty.DIAMETER,
+        ReferenceDimensionProperty.RADIUS,
+    ),
+    GeometryType.RECTANGLE: (
+        ReferenceDimensionProperty.WIDTH,
+        ReferenceDimensionProperty.HEIGHT,
+    ),
+}
+
+
+GEOMETRY_SUPPORTED_UNITS: frozenset[MeasurementUnit] = frozenset(
+    {
+        MeasurementUnit.PIXEL,
+        MeasurementUnit.MICROMETER,
+        MeasurementUnit.MILLIMETER,
+        MeasurementUnit.CENTIMETER,
+    }
+)
+
+_FORBIDDEN_SPEC_COORDINATE_KEYS: frozenset[str] = frozenset(
+    {
+        "x",
+        "y",
+        "start",
+        "end",
+        "start_x",
+        "start_y",
+        "end_x",
+        "end_y",
+        "center",
+        "center_x",
+        "center_y",
+        "origin",
+        "origin_x",
+        "origin_y",
+        "position",
+        "position_x",
+        "position_y",
+    }
+)
+
+_POSITIVE_SPEC_PARAMETER_KEYS: frozenset[str] = frozenset(
+    {"length", "radius", "diameter", "width", "height"}
+)
+
+_ALLOWED_SPEC_PARAMETER_KEYS_BY_TYPE: dict[GeometryType, frozenset[str]] = {
+    GeometryType.POINT: frozenset(),
+    GeometryType.LINE: frozenset({"length", "angle_deg", "angle_rad", "dx", "dy"}),
+    GeometryType.CIRCLE: frozenset({"radius", "diameter"}),
+    GeometryType.RECTANGLE: frozenset({"width", "height", "rotation_deg", "rotation_rad"}),
+}
+
+
+def _validate_finite_float(value: Any, field_name: str) -> float:
+    """Validate that ``value`` is a finite real number (excluding bool)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field_name} must be a finite number, got {type(value).__name__}.")
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        raise ValueError(f"{field_name} must be finite, got {value!r}.")
+    return numeric
+
+
+def _coerce_supported_unit(unit: MeasurementUnit | str, field_name: str = "unit") -> MeasurementUnit:
+    """Coerce and validate that ``unit`` is one of the geometry-supported units."""
+    try:
+        coerced = unit if isinstance(unit, MeasurementUnit) else MeasurementUnit(unit)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported {field_name}: {unit!r}.") from exc
+    if coerced not in GEOMETRY_SUPPORTED_UNITS:
+        raise ValueError(
+            f"{field_name} '{coerced.value}' is not supported for geometry specifications; "
+            f"expected one of {[u.value for u in sorted(GEOMETRY_SUPPORTED_UNITS, key=lambda u: u.value)]}."
+        )
+    return coerced
+
+
+def _validate_optional_nonempty_str(value: Any, field_name: str) -> str | None:
+    """Validate an optional identifier/identity string."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string when provided.")
+    return value
+
+
+def _validate_optional_positive_int(value: Any, field_name: str) -> int | None:
+    """Validate an optional positive integer version."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{field_name} must be a positive integer when provided, got {value!r}.")
+    return int(value)
+
+
+def _validate_datetime(value: Any, field_name: str) -> datetime:
+    """Ensure timestamp field is a datetime instance."""
+    if not isinstance(value, datetime):
+        raise ValueError(f"{field_name} must be a datetime instance.")
+    return value
+
+
+@dataclass
+class GeometryDefinitionSpec:
+    """Optional specification metadata describing how a geometry was defined."""
+
+    input_mode: GeometryInputMode = GeometryInputMode.INTERACTIVE
+    unit: MeasurementUnit = MeasurementUnit.PIXEL
+    parameters: dict[str, float] = field(default_factory=dict)
+    calibration_id: str | None = None
+    calibration_version: int | None = None
+    created_at: datetime = field(default_factory=_utc_now)
+    updated_at: datetime = field(default_factory=_utc_now)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        try:
+            self.input_mode = (
+                self.input_mode
+                if isinstance(self.input_mode, GeometryInputMode)
+                else GeometryInputMode(self.input_mode)
+            )
+        except ValueError as exc:
+            raise ValueError(f"Unsupported input_mode: {self.input_mode!r}.") from exc
+
+        self.unit = _coerce_supported_unit(self.unit, "unit")
+
+        if not isinstance(self.parameters, dict):
+            raise ValueError("parameters must be a dict mapping parameter names to finite numbers.")
+        validated_params: dict[str, float] = {}
+        for key, raw_val in self.parameters.items():
+            if not isinstance(key, str) or not key.strip():
+                raise ValueError("parameters keys must be non-empty strings.")
+            if key in _FORBIDDEN_SPEC_COORDINATE_KEYS:
+                raise ValueError(
+                    f"parameters must not duplicate authoritative geometry coordinate '{key}'."
+                )
+            val = _validate_finite_float(raw_val, f"parameters['{key}']")
+            if key in _POSITIVE_SPEC_PARAMETER_KEYS and val <= 0.0:
+                raise ValueError(f"parameters['{key}'] must be > 0, got {val}.")
+            validated_params[key] = val
+
+        if "radius" in validated_params and "diameter" in validated_params:
+            if not math.isclose(
+                validated_params["diameter"],
+                2.0 * validated_params["radius"],
+                rel_tol=1e-9,
+                abs_tol=1e-12,
+            ):
+                raise ValueError("parameters['diameter'] must equal 2 * parameters['radius'].")
+
+        self.parameters = validated_params
+        self.calibration_id = _validate_optional_nonempty_str(self.calibration_id, "calibration_id")
+        self.calibration_version = _validate_optional_positive_int(
+            self.calibration_version, "calibration_version"
+        )
+        self.created_at = _validate_datetime(self.created_at, "created_at")
+        self.updated_at = _validate_datetime(self.updated_at, "updated_at")
+        if not isinstance(self.metadata, dict):
+            raise ValueError("metadata must be a dict.")
+        self.metadata = copy.deepcopy(self.metadata)
+
+    def validate_for_geometry_type(self, geometry_type: GeometryType) -> None:
+        """Validate that all parameters are compatible with ``geometry_type``."""
+        allowed = _ALLOWED_SPEC_PARAMETER_KEYS_BY_TYPE.get(geometry_type)
+        if allowed is None:
+            raise ValueError(f"Unsupported geometry_type: {geometry_type!r}.")
+        unsupported = sorted(set(self.parameters) - allowed)
+        if unsupported:
+            raise ValueError(
+                f"Unsupported parameters {unsupported} for geometry_type '{geometry_type.value}'."
+            )
+
+
+@dataclass
+class GeometryAppearance:
+    """Optional non-destructive visual appearance styling for a geometry overlay."""
+
+    line_width_px: float = 1.6
+    line_pattern: GeometryLinePattern = GeometryLinePattern.CONTINUOUS
+    opacity: float = 1.0
+
+    def __post_init__(self) -> None:
+        width = _validate_finite_float(self.line_width_px, "line_width_px")
+        if width < 0.5 or width > 5.0:
+            raise ValueError(f"line_width_px must be within [0.5, 5.0], got {width}.")
+        self.line_width_px = width
+
+        try:
+            self.line_pattern = (
+                self.line_pattern
+                if isinstance(self.line_pattern, GeometryLinePattern)
+                else GeometryLinePattern(self.line_pattern)
+            )
+        except ValueError as exc:
+            raise ValueError(f"Unsupported line_pattern: {self.line_pattern!r}.") from exc
+
+        alpha = _validate_finite_float(self.opacity, "opacity")
+        if alpha < 0.0 or alpha > 1.0:
+            raise ValueError(f"opacity must be within [0.0, 1.0], got {alpha}.")
+        self.opacity = alpha
+
+
+@dataclass
+class ReferenceDimensionAssignment:
+    """Known external/standard reference dimension assigned to a geometry object."""
+
+    assigned_value: float
+    unit: MeasurementUnit
+    dimension_property: ReferenceDimensionProperty | None = None
+    reference_id: str | None = None
+    reference_description: str = ""
+    reference_source: str = ""
+    certificate_reference: str = ""
+    reference_uncertainty: float | None = None
+    assigned_at: datetime = field(default_factory=_utc_now)
+    operator_identity: str | None = None
+    calibration_id: str | None = None
+    calibration_version: int | None = None
+
+    def __post_init__(self) -> None:
+        val = _validate_finite_float(self.assigned_value, "assigned_value")
+        if val <= 0.0:
+            raise ValueError(f"assigned_value must be > 0, got {val}.")
+        self.assigned_value = val
+
+        self.unit = _coerce_supported_unit(self.unit, "unit")
+        if self.dimension_property is not None:
+            try:
+                self.dimension_property = (
+                    self.dimension_property
+                    if isinstance(self.dimension_property, ReferenceDimensionProperty)
+                    else ReferenceDimensionProperty(self.dimension_property)
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    f"Unsupported dimension_property: {self.dimension_property!r}."
+                ) from exc
+        self.reference_id = _validate_optional_nonempty_str(self.reference_id, "reference_id")
+        if not isinstance(self.reference_description, str):
+            raise ValueError("reference_description must be a string.")
+        if not isinstance(self.reference_source, str):
+            raise ValueError("reference_source must be a string.")
+        if not isinstance(self.certificate_reference, str):
+            raise ValueError("certificate_reference must be a string.")
+        if self.reference_uncertainty is not None:
+            unc = _validate_finite_float(self.reference_uncertainty, "reference_uncertainty")
+            if unc < 0.0:
+                raise ValueError(f"reference_uncertainty must be >= 0, got {unc}.")
+            self.reference_uncertainty = unc
+        self.assigned_at = _validate_datetime(self.assigned_at, "assigned_at")
+        self.operator_identity = _validate_optional_nonempty_str(
+            self.operator_identity, "operator_identity"
+        )
+        self.calibration_id = _validate_optional_nonempty_str(self.calibration_id, "calibration_id")
+        self.calibration_version = _validate_optional_positive_int(
+            self.calibration_version, "calibration_version"
+        )
+
+    def validate_for_geometry_type(self, geometry_type: GeometryType) -> None:
+        """Validate that this reference assignment targets a compatible geometry property."""
+        allowed = ALLOWED_REFERENCE_PROPERTIES_BY_TYPE.get(geometry_type, ())
+        if not allowed:
+            raise ValueError(
+                f"Geometry type '{geometry_type.value}' does not support reference dimension assignment."
+            )
+        if self.dimension_property is None:
+            raise ValueError(
+                f"dimension_property must be specified for '{geometry_type.value}' "
+                f"(allowed: {[p.value for p in allowed]})."
+            )
+        if self.dimension_property not in allowed:
+            raise ValueError(
+                f"dimension_property '{self.dimension_property.value}' is incompatible with "
+                f"geometry type '{geometry_type.value}' (allowed: {[p.value for p in allowed]})."
+            )
+
+    def semantic_key(self) -> tuple[Any, ...]:
+        """Return comparison key for no-op detection (excluding assigned_at timestamp)."""
+        return (
+            float(self.assigned_value),
+            self.unit.value,
+            self.dimension_property.value if self.dimension_property is not None else None,
+            self.reference_id,
+            self.reference_description,
+            self.reference_source,
+            self.certificate_reference,
+            None if self.reference_uncertainty is None else float(self.reference_uncertainty),
+            self.operator_identity,
+            self.calibration_id,
+            self.calibration_version,
+        )
+
+
 @dataclass
 class GeometryObject:
     """Base model for all source-image geometry overlay objects."""
@@ -81,6 +407,23 @@ class GeometryObject:
     created_at: datetime = field(default_factory=_utc_now)
     updated_at: datetime = field(default_factory=_utc_now)
     snap_provenance: dict[str, Any] = field(default_factory=dict)
+    definition_spec: GeometryDefinitionSpec | None = None
+    appearance: GeometryAppearance = field(default_factory=GeometryAppearance)
+    reference_dimension: ReferenceDimensionAssignment | None = None
+
+    def __post_init__(self) -> None:
+        if self.definition_spec is not None:
+            if not isinstance(self.definition_spec, GeometryDefinitionSpec):
+                raise ValueError("definition_spec must be a GeometryDefinitionSpec instance.")
+            self.definition_spec.validate_for_geometry_type(self.geometry_type)
+        if not isinstance(self.appearance, GeometryAppearance):
+            raise ValueError("appearance must be a GeometryAppearance instance.")
+        if self.reference_dimension is not None and not isinstance(
+            self.reference_dimension, ReferenceDimensionAssignment
+        ):
+            raise ValueError(
+                "reference_dimension must be a ReferenceDimensionAssignment instance."
+            )
 
     def touch(self) -> None:
         """Update the modification timestamp."""
@@ -97,6 +440,7 @@ class PointGeometry(GeometryObject):
         self.geometry_type = GeometryType.POINT
         if not (math.isfinite(self.position.x) and math.isfinite(self.position.y)):
             raise ValueError("PointGeometry position coordinates must be finite.")
+        super().__post_init__()
 
 
 @dataclass
@@ -111,6 +455,7 @@ class LineGeometry(GeometryObject):
         for pt in (self.start, self.end):
             if not (math.isfinite(pt.x) and math.isfinite(pt.y)):
                 raise ValueError("LineGeometry endpoint coordinates must be finite.")
+        super().__post_init__()
 
 
 @dataclass
@@ -127,6 +472,7 @@ class CircleGeometry(GeometryObject):
         self.radius = float(self.radius)
         if not math.isfinite(self.radius) or self.radius < 0.0:
             raise ValueError("CircleGeometry radius must be finite and non-negative.")
+        super().__post_init__()
 
 
 @dataclass
@@ -147,6 +493,7 @@ class RectangleGeometry(GeometryObject):
             raise ValueError("RectangleGeometry width and height must be finite.")
         if self.width < 0.0 or self.height < 0.0:
             raise ValueError("RectangleGeometry width and height must be non-negative.")
+        super().__post_init__()
 
     @property
     def bottom_right(self) -> Point2D:

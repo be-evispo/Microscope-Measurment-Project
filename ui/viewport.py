@@ -34,7 +34,12 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QMenu, QWidget
 
-from app.constants import MeasurementToolType, MeasurementUnit, Palette
+from app.constants import (
+    SNAP_ENABLED_MEASUREMENT_TOOLS,
+    MeasurementToolType,
+    MeasurementUnit,
+    Palette,
+)
 from core.calibration.calibration_models import CalibrationSnapshot
 from core.calibration.digital_reticle import (
     DigitalReticleConfig,
@@ -89,6 +94,9 @@ from core.measurement.geometry import (
     circle_from_three_points,
     euclidean_distance,
     parallel_line_distance,
+    point_to_segment_distance,
+    polygon_area_shoelace,
+    polyline_length,
 )
 from core.measurement.measurement_engine import MeasurementEngine
 from core.measurement.measurement_models import MeasurementRecord
@@ -99,6 +107,11 @@ from ui.dimension_annotation_renderer import (
 )
 from ui.geometry_overlay_renderer import GeometryOverlayRenderer, GeometryToolMode
 from ui.ortho_feedback_renderer import OrthoFeedbackRenderer
+from ui.construction_hud_renderer import (
+    ConstructionHudRenderer,
+    ConstructionHudState,
+    build_construction_hud_state,
+)
 from ui.snap_feedback_renderer import SnapFeedbackRenderer
 from ui.tracking_feedback_renderer import TrackingFeedbackRenderer
 
@@ -276,6 +289,12 @@ class MicroscopeViewport(QWidget):
     geometry_resize_completed = Signal(str, int, object)
     geometry_delete_requested = Signal(str)
     geometry_delete_selected_requested = Signal()
+    geometry_interaction_cancelled = Signal()
+    anchor_picked = Signal(object)
+    anchor_pick_cancelled = Signal()
+    reference_line_picked = Signal(str)
+    reference_line_pick_cancelled = Signal()
+    reference_line_pick_rejected = Signal(str)
     annotation_selected = Signal(object)
     annotation_drag_completed = Signal(str, str, float, float)
     osnap_settings_changed = Signal(object)
@@ -306,6 +325,8 @@ class MicroscopeViewport(QWidget):
         self._geometry_dragging_vertex: tuple[str, int, GeometryObject] | None = None
         self._geometry_dragging_body: tuple[str, Point2D, GeometryObject] | None = None
         self._geometry_preview_override: GeometryObject | None = None
+        self._numeric_geometry_preview: GeometryObject | None = None
+        self._appearance_preview_override: tuple[str, Any, str | None] | None = None
         self._selected_annotation_id: str | None = None
         self._annotation_dragging: tuple[str, str, Point2D, PreparedDimensionAnnotation] | None = None
         self._annotation_preview_override: PreparedDimensionAnnotation | None = None
@@ -323,6 +344,14 @@ class MicroscopeViewport(QWidget):
         self._ost_dwell_timer.setSingleShot(True)
         self._ost_dwell_timer.timeout.connect(self._on_ost_dwell_timeout)
         self._draft_point_resolutions: list[DraftingPointResolution] = []
+        self._active_draft_resolution: DraftingPointResolution | None = None
+        self._last_construction_hud_state: ConstructionHudState | None = None
+        self._anchor_pick_active: bool = False
+        self._anchor_pick_prev_cursor: Qt.CursorShape | None = None
+        self._reference_line_pick_active: bool = False
+        self._reference_line_pick_prev_cursor: Qt.CursorShape | None = None
+        self._reference_line_hover_id: str | None = None
+        self._selected_reference_line_id: str | None = None
         self._last_commit_resolutions: tuple[DraftingPointResolution, ...] = ()
         self._commit_audit_log: list[DraftingCommitAuditRecord] = []
         self._pending_committed_geometry_id: str | None = None
@@ -693,6 +722,8 @@ class MicroscopeViewport(QWidget):
 
     def set_active_tool(self, tool: MeasurementToolType) -> None:
         """Set the active interactive cursor/measurement mode and clear unfinished drafts."""
+        if self._anchor_pick_active:
+            self.cancel_anchor_pick(emit_signal=True)
         self._active_tool = tool
         self._draft_points.clear()
         self._measurement_draft_provenance.clear()
@@ -708,13 +739,12 @@ class MicroscopeViewport(QWidget):
         self._dragging_vertex = None
         self._dragging_measurement_id = None
 
-        if (
-            tool not in (MeasurementToolType.SELECT, MeasurementToolType.PAN)
-            and self._geometry_tool != GeometryToolMode.NONE
-        ):
-            self._geometry_tool = GeometryToolMode.NONE
-            self.cancel_geometry_interaction()
-            self.geometry_tool_changed.emit(GeometryToolMode.NONE)
+        if tool not in (MeasurementToolType.SELECT, MeasurementToolType.PAN):
+            self.clear_numeric_geometry_preview()
+            if self._geometry_tool != GeometryToolMode.NONE:
+                self._geometry_tool = GeometryToolMode.NONE
+                self.cancel_geometry_interaction()
+                self.geometry_tool_changed.emit(GeometryToolMode.NONE)
 
         if tool == MeasurementToolType.PAN:
             self.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -733,6 +763,8 @@ class MicroscopeViewport(QWidget):
 
     def set_geometry_tool(self, mode: GeometryToolMode) -> None:
         """Activate a Geometry Overlay tool mode (or NONE to deactivate)."""
+        if self._anchor_pick_active:
+            self.cancel_anchor_pick(emit_signal=True)
         self.cancel_active_draft()
         self.cancel_geometry_interaction()
         self._geometry_tool = mode
@@ -752,20 +784,34 @@ class MicroscopeViewport(QWidget):
 
     def cancel_geometry_interaction(self) -> None:
         """Cancel any in-progress geometry or annotation draft, move, or resize preview without committing."""
+        if self._anchor_pick_active:
+            self.cancel_anchor_pick(emit_signal=True)
+        had_active_preview = (
+            self._numeric_geometry_preview is not None
+            or self._geometry_preview_override is not None
+            or self._appearance_preview_override is not None
+            or self._annotation_preview_override is not None
+        )
         self._geometry_draft_points.clear()
         self._draft_point_resolutions.clear()
         self._geometry_dragging_vertex = None
         self._geometry_dragging_body = None
         self._geometry_preview_override = None
+        self._numeric_geometry_preview = None
+        self._appearance_preview_override = None
         self._annotation_dragging = None
         self._annotation_preview_override = None
         self._active_snap_result = None
         self._active_ortho_result = None
+        self._active_draft_resolution = None
+        self._last_construction_hud_state = None
         self._ost_dwell_timer.stop()
         self._ost_hover_cursor_img = None
         self._tracking_manager.clear()
         self._active_tracking_result = None
         self.update()
+        if had_active_preview:
+            self.geometry_interaction_cancelled.emit()
 
     def _restore_tool_cursor(self) -> None:
         """Restore the appropriate cursor for the currently active geometry or measurement tool."""
@@ -949,9 +995,145 @@ class MicroscopeViewport(QWidget):
         self._pending_final_resolved_img = final_resolved_img
         self._pending_final_start_resolved_img = final_start_resolved_img
 
+    @property
+    def is_anchor_pick_active(self) -> bool:
+        """Return True when temporary viewport Pick Anchor mode is active."""
+        return self._anchor_pick_active
+
+    def begin_anchor_pick(self) -> bool:
+        """Enter temporary Pick Anchor mode without altering the selected geometry or measurement tool."""
+        if self._image_bgr is None:
+            self.anchor_pick_cancelled.emit()
+            return False
+        if self._reference_line_pick_active:
+            self.cancel_reference_line_pick(emit_signal=True)
+        if self._anchor_pick_active:
+            return True
+        self._draft_points.clear()
+        self._geometry_draft_points.clear()
+        self._draft_point_resolutions.clear()
+        self._anchor_pick_prev_cursor = self.cursor().shape()
+        self._anchor_pick_active = True
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.update()
+        return True
+
+    def cancel_anchor_pick(self, *, emit_signal: bool = True) -> None:
+        """Exit temporary Pick Anchor mode and restore previous viewport cursor/state."""
+        if not self._anchor_pick_active:
+            return
+        self._anchor_pick_active = False
+        prev_cursor = self._anchor_pick_prev_cursor
+        self._anchor_pick_prev_cursor = None
+        if prev_cursor is not None:
+            self.setCursor(prev_cursor)
+        else:
+            self._restore_tool_cursor()
+        self._active_snap_result = None
+        self._active_ortho_result = None
+        self._active_tracking_result = None
+        self._active_draft_resolution = None
+        self._last_construction_hud_state = None
+        self._ost_dwell_timer.stop()
+        self._ost_hover_cursor_img = None
+        self._tracking_manager.clear()
+        self.update()
+        if emit_signal:
+            self.anchor_pick_cancelled.emit()
+
+    @property
+    def is_reference_line_pick_active(self) -> bool:
+        """Return True when temporary viewport Pick Reference Line mode is active."""
+        return self._reference_line_pick_active
+
+    def set_active_reference_line_id(self, geometry_id: str | None) -> None:
+        """Highlight the currently active reference line on the viewport without mutating selection."""
+        new_id = str(geometry_id) if geometry_id else None
+        if new_id != self._selected_reference_line_id:
+            self._selected_reference_line_id = new_id
+            self.update()
+
+    def begin_reference_line_pick(self) -> bool:
+        """Enter temporary Pick Reference Line mode without altering geometry selection or measurement tools."""
+        if self._image_bgr is None:
+            self.reference_line_pick_cancelled.emit()
+            return False
+        if self._anchor_pick_active:
+            self.cancel_anchor_pick(emit_signal=True)
+        if self._reference_line_pick_active:
+            return True
+        self._draft_points.clear()
+        self._geometry_draft_points.clear()
+        self._draft_point_resolutions.clear()
+        self._reference_line_pick_prev_cursor = self.cursor().shape()
+        self._reference_line_hover_id = None
+        self._reference_line_pick_active = True
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update()
+        return True
+
+    def cancel_reference_line_pick(self, *, emit_signal: bool = True) -> None:
+        """Exit temporary Pick Reference Line mode and restore previous viewport cursor/state."""
+        if not self._reference_line_pick_active:
+            return
+        self._reference_line_pick_active = False
+        self._reference_line_hover_id = None
+        prev_cursor = self._reference_line_pick_prev_cursor
+        self._reference_line_pick_prev_cursor = None
+        if prev_cursor is not None:
+            self.setCursor(prev_cursor)
+        else:
+            self._restore_tool_cursor()
+        self.update()
+        if emit_signal:
+            self.reference_line_pick_cancelled.emit()
+
+    def _hit_test_visible_reference_line(self, img_pt: Point2D) -> tuple[LineGeometry | None, GeometryObject | None]:
+        """Return ``(hit_line, hit_other_geometry)`` among visible overlays (locked lines allowed)."""
+        tol_img = self.transform.viewport_distance_to_image(10.0)
+        for obj in reversed(self._geometry_overlays):
+            if not obj.visible:
+                continue
+            if isinstance(obj, LineGeometry):
+                if point_to_segment_distance(img_pt, obj.start, obj.end) <= tol_img:
+                    return obj, None
+        other_hit: GeometryObject | None = None
+        if self._geometry_manager_ref is not None:
+            hit = self._geometry_manager_ref.hit_test(img_pt, tol_img, include_locked=True)
+            if hit is not None and not isinstance(hit, LineGeometry):
+                other_hit = hit
+        return None, other_hit
+
+    def _resolve_anchor_pick_point(self, img_pt: Point2D) -> DraftingPointResolution:
+        """Resolve cursor position during temporary Pick Anchor mode (OSNAP > OST > Raw; no Ortho)."""
+        res = ConstraintPipeline.resolve_point(
+            img_pt,
+            reference_point=None,
+            geometries=self._geometry_overlays,
+            transform=self.transform,
+            osnap_settings=self._osnap_settings,
+            ortho_settings=self._ortho_settings,
+            tracking_references=self._tracking_manager.references,
+            tracking_settings=self._tracking_settings,
+            allow_ortho=False,
+        )
+        self._active_draft_resolution = res
+        self._active_snap_result = res.snap_result if res.snapped else None
+        self._active_tracking_result = (
+            res.tracking_result
+            if (res.tracked or (res.tracking_result is not None and res.tracking_result.suspended_by_osnap))
+            else None
+        )
+        self._active_ortho_result = None
+        return res
+
     def _on_ost_dwell_timeout(self) -> None:
         if (
-            not (self._is_geometry_creation_tool() or self._is_measurement_snap_tool())
+            not (
+                self._anchor_pick_active
+                or self._is_geometry_creation_tool()
+                or self._is_measurement_snap_tool()
+            )
             or not self._tracking_settings.enabled
             or self._ost_hover_cursor_img is None
         ):
@@ -976,7 +1158,9 @@ class MicroscopeViewport(QWidget):
             now_ms=now_ms,
         )
         if acquired is not None:
-            if self._is_measurement_snap_tool():
+            if self._anchor_pick_active:
+                self._resolve_anchor_pick_point(self._ost_hover_cursor_img)
+            elif self._is_measurement_snap_tool():
                 self._resolve_measurement_constraints(self._ost_hover_cursor_img)
             else:
                 self._resolve_drafting_point(self._ost_hover_cursor_img)
@@ -994,27 +1178,14 @@ class MicroscopeViewport(QWidget):
         """Return True when the active tool is eligible for geometry reference snapping."""
         return (
             self._geometry_tool == GeometryToolMode.NONE
-            and self._active_tool
-            in (
-                MeasurementToolType.POINT,
-                MeasurementToolType.DISTANCE,
-                MeasurementToolType.HORIZONTAL_DISTANCE,
-                MeasurementToolType.VERTICAL_DISTANCE,
-                MeasurementToolType.RECTANGLE,
-                MeasurementToolType.ELLIPSE,
-                MeasurementToolType.CIRCLE_CENTER,
-                MeasurementToolType.RADIUS,
-                MeasurementToolType.DIAMETER,
-                MeasurementToolType.ANGLE,
-                MeasurementToolType.PARALLEL_LINE,
-            )
+            and self._active_tool in SNAP_ENABLED_MEASUREMENT_TOOLS
         )
 
     def _measurement_reference_point_and_index(self) -> tuple[Point2D | None, int | None]:
         """Return (construction_reference_point, draft_point_index) for the next acquired point."""
         if not self._draft_points:
             return None, None
-        if self._active_tool in THREE_POINT_TOOLS:
+        if self._active_tool in THREE_POINT_TOOLS or self._active_tool in MULTI_POINT_TOOLS:
             ref_idx = len(self._draft_points) - 1
             return self._draft_points[ref_idx], ref_idx
         return self._draft_points[0], 0
@@ -1239,6 +1410,7 @@ class MicroscopeViewport(QWidget):
             self._active_snap_result = None
             self._active_ortho_result = None
             self._active_tracking_result = None
+            self._active_draft_resolution = None
             return DraftingPointResolution(
                 original_position=img_pt,
                 resolved_position=img_pt,
@@ -1256,6 +1428,51 @@ class MicroscopeViewport(QWidget):
             tracking_references=self._tracking_manager.references,
             tracking_settings=self._tracking_settings,
             allow_ortho=allow_ortho,
+        )
+        self._active_draft_resolution = res
+        self._active_snap_result = res.snap_result if res.snapped else None
+        self._active_tracking_result = (
+            res.tracking_result
+            if (res.tracked or (res.tracking_result is not None and res.tracking_result.suspended_by_osnap))
+            else None
+        )
+        self._active_ortho_result = (
+            res.ortho_result
+            if (res.ortho_applied or res.ortho_result.suspended_by_osnap)
+            else None
+        )
+        return res
+
+    def _resolve_geometry_resize_point(self, img_pt: Point2D) -> DraftingPointResolution:
+        """Resolve a dragged geometry resize handle through ConstraintPipeline (OSNAP > OST > Ortho > Raw)."""
+        if self._geometry_dragging_vertex is None:
+            return DraftingPointResolution(
+                original_position=img_pt,
+                resolved_position=img_pt,
+                snap_result=SnapResult.none(img_pt),
+                ortho_result=OrthoResult.inactive(img_pt),
+                tracking_result=None,
+            )
+        gid, h_idx, orig = self._geometry_dragging_vertex
+        ref_pt: Point2D | None = None
+        allow_ortho = False
+        if isinstance(orig, LineGeometry):
+            ref_pt = orig.end if h_idx == 0 else orig.start
+            allow_ortho = True
+        elif isinstance(orig, CircleGeometry) and h_idx == 1:
+            ref_pt = orig.center
+            allow_ortho = True
+        res = ConstraintPipeline.resolve_point(
+            img_pt,
+            reference_point=ref_pt,
+            geometries=self._geometry_overlays,
+            transform=self.transform,
+            osnap_settings=self._osnap_settings,
+            ortho_settings=self._ortho_settings,
+            tracking_references=self._tracking_manager.references,
+            tracking_settings=self._tracking_settings,
+            allow_ortho=allow_ortho,
+            excluded_geometry_ids=(gid,),
         )
         self._active_snap_result = res.snap_result if res.snapped else None
         self._active_tracking_result = (
@@ -1278,10 +1495,13 @@ class MicroscopeViewport(QWidget):
         """Cancel any in-progress multi-point measurement draft and temporary drafting constraints."""
         self._draft_points.clear()
         self._measurement_draft_provenance.clear()
+        self._last_measurement_commit_provenance = ()
         self._pending_measurement_constraint_resolution = None
         self._measurement_ref_context = None
         self._active_snap_result = None
         self._active_ortho_result = None
+        self._active_draft_resolution = None
+        self._last_construction_hud_state = None
         self._ost_dwell_timer.stop()
         self._ost_hover_cursor_img = None
         self._tracking_manager.clear()
@@ -1308,6 +1528,83 @@ class MicroscopeViewport(QWidget):
         self._measurements = list(records)
         self.update()
 
+    @property
+    def numeric_geometry_preview(self) -> GeometryObject | None:
+        """Return a defensive copy of the active transient numeric preview, if any."""
+        if self._numeric_geometry_preview is not None:
+            return copy.deepcopy(self._numeric_geometry_preview)
+        if (
+            self._geometry_preview_override is not None
+            and self._geometry_dragging_vertex is None
+            and self._geometry_dragging_body is None
+        ):
+            return copy.deepcopy(self._geometry_preview_override)
+        return None
+
+    def set_numeric_geometry_preview(self, geometry: GeometryObject | None) -> None:
+        """Display a transient numeric construction or refinement preview without mutating state."""
+        if geometry is None:
+            self.clear_numeric_geometry_preview()
+            return
+        # Clear any conflicting interactive draft or drag state
+        self._geometry_draft_points.clear()
+        self._draft_point_resolutions.clear()
+        self._geometry_dragging_vertex = None
+        self._geometry_dragging_body = None
+
+        preview_copy = copy.deepcopy(geometry)
+        is_existing = any(g.geometry_id == preview_copy.geometry_id for g in self._geometry_overlays)
+        if is_existing:
+            self._geometry_preview_override = preview_copy
+            self._numeric_geometry_preview = None
+        else:
+            self._numeric_geometry_preview = preview_copy
+            self._geometry_preview_override = None
+        self.update()
+
+    def clear_numeric_geometry_preview(self) -> None:
+        """Clear any transient numeric construction or refinement preview."""
+        self._numeric_geometry_preview = None
+        if self._geometry_dragging_vertex is None and self._geometry_dragging_body is None:
+            self._geometry_preview_override = None
+        self.update()
+
+    def clear_refinement_preview(self) -> None:
+        """Clear non-dragging refinement preview override without disturbing new-construction preview."""
+        if (
+            self._geometry_preview_override is not None
+            and self._geometry_dragging_vertex is None
+            and self._geometry_dragging_body is None
+        ):
+            self._geometry_preview_override = None
+            self.update()
+
+    @property
+    def appearance_preview_override(self) -> tuple[str, Any, str | None] | None:
+        """Return active transient appearance preview tuple ``(gid, appearance, color)`` or None."""
+        return self._appearance_preview_override
+
+    def set_appearance_preview(
+        self,
+        geometry_id: str,
+        *,
+        appearance: Any = None,
+        color: str | None = None,
+    ) -> None:
+        """Display a non-mutating appearance preview isolated from numeric/drag previews."""
+        self._appearance_preview_override = (
+            str(geometry_id),
+            copy.deepcopy(appearance) if appearance is not None else None,
+            str(color) if color is not None else None,
+        )
+        self.update()
+
+    def clear_appearance_preview(self) -> None:
+        """Clear any active transient appearance preview."""
+        if self._appearance_preview_override is not None:
+            self._appearance_preview_override = None
+            self.update()
+
     def set_geometry_overlays(
         self,
         geometries: list[GeometryObject] | tuple[GeometryObject, ...],
@@ -1318,6 +1615,25 @@ class MicroscopeViewport(QWidget):
         self._geometry_overlays = list(geometries)
         self._geometry_selected_ids = set(selected_ids)
         self._geometry_dimensions = list(dimensions)
+        overlay_ids = {g.geometry_id for g in self._geometry_overlays}
+        if (
+            self._geometry_preview_override is not None
+            and self._geometry_dragging_vertex is None
+            and self._geometry_dragging_body is None
+            and self._geometry_preview_override.geometry_id not in overlay_ids
+        ):
+            self._geometry_preview_override = None
+        if (
+            self._numeric_geometry_preview is not None
+            and self._numeric_geometry_preview.geometry_id in overlay_ids
+        ):
+            # Newly committed geometry is now in _geometry_overlays -> clear transient preview
+            self._numeric_geometry_preview = None
+        if (
+            self._appearance_preview_override is not None
+            and self._appearance_preview_override[0] not in overlay_ids
+        ):
+            self._appearance_preview_override = None
         self._tracking_manager.invalidate_stale(
             self._geometry_overlays,
             active_image_id=self._active_tracking_image_id or None,
@@ -1344,7 +1660,17 @@ class MicroscopeViewport(QWidget):
 
     def set_image(self, image_bgr: npt.NDArray[np.uint8], fit: bool = True) -> None:
         """Set a static BGR or grayscale NumPy image into the viewport."""
+        if self._anchor_pick_active:
+            self.cancel_anchor_pick(emit_signal=True)
+        if self._reference_line_pick_active:
+            self.cancel_reference_line_pick(emit_signal=True)
+        self._selected_reference_line_id = None
         self._is_live_stream = False
+        self._numeric_geometry_preview = None
+        self._geometry_preview_override = None
+        self._appearance_preview_override = None
+        self._active_draft_resolution = None
+        self._last_construction_hud_state = None
         self._load_frame_buffer(image_bgr, fit=fit)
 
     def update_live_frame(self, frame_bgr: npt.NDArray[np.uint8]) -> None:
@@ -1381,9 +1707,17 @@ class MicroscopeViewport(QWidget):
 
     def clear_image(self) -> None:
         """Unload the current image and return to an empty dark viewport."""
+        if self._anchor_pick_active:
+            self.cancel_anchor_pick(emit_signal=True)
+        if self._reference_line_pick_active:
+            self.cancel_reference_line_pick(emit_signal=True)
+        self._selected_reference_line_id = None
         self._image_bgr = None
         self._qimage = None
         self._draft_points.clear()
+        self._numeric_geometry_preview = None
+        self._geometry_preview_override = None
+        self._appearance_preview_override = None
         self.image_loaded.emit(0, 0)
         self.update()
 
@@ -1465,11 +1799,22 @@ class MicroscopeViewport(QWidget):
                 event.accept()
                 return
         if event.key() == Qt.Key.Key_Escape:
+            if self._anchor_pick_active:
+                self.cancel_anchor_pick(emit_signal=True)
+                event.accept()
+                return
+            if self._reference_line_pick_active:
+                self.cancel_reference_line_pick(emit_signal=True)
+                event.accept()
+                return
             if (
                 self._annotation_dragging is not None
                 or self._geometry_draft_points
                 or self._geometry_dragging_vertex is not None
                 or self._geometry_dragging_body is not None
+                or self._numeric_geometry_preview is not None
+                or self._geometry_preview_override is not None
+                or self._appearance_preview_override is not None
                 or self._tracking_manager.references
                 or self._ost_dwell_timer.isActive()
             ):
@@ -1523,6 +1868,8 @@ class MicroscopeViewport(QWidget):
         self._measurement_ref_context = None
         self._active_snap_result = None
         self._active_ortho_result = None
+        self._active_draft_resolution = None
+        self._last_construction_hud_state = None
         self._ost_dwell_timer.stop()
         self._ost_hover_cursor_img = None
         self._tracking_manager.clear()
@@ -1658,6 +2005,7 @@ class MicroscopeViewport(QWidget):
                     MeasurementToolType.CIRCLE_CENTER,
                     MeasurementToolType.RADIUS,
                     MeasurementToolType.DIAMETER,
+                    MeasurementToolType.CALIBRATE,
                 ):
                     if euclidean_distance(p0, img_pt) <= 1e-9:
                         self.cancel_active_draft()
@@ -1680,6 +2028,36 @@ class MicroscopeViewport(QWidget):
                     if euclidean_distance(pts[0], pts[1]) <= 1e-9:
                         self.cancel_active_draft()
                         return False
+                elif self._active_tool == MeasurementToolType.CIRCLE_THREE_POINT:
+                    try:
+                        c_pt, c_rad = circle_from_three_points(pts[0], pts[1], pts[2])
+                    except ValueError:
+                        self.cancel_active_draft()
+                        return False
+                    if not (
+                        math.isfinite(c_pt.x)
+                        and math.isfinite(c_pt.y)
+                        and math.isfinite(c_rad)
+                        and c_rad > 0.0
+                    ):
+                        self.cancel_active_draft()
+                        return False
+                elif self._active_tool == MeasurementToolType.ARC:
+                    try:
+                        am = arc_metrics_from_three_points(pts[0], pts[1], pts[2])
+                    except ValueError:
+                        self.cancel_active_draft()
+                        return False
+                    if not (
+                        math.isfinite(am.center.x)
+                        and math.isfinite(am.center.y)
+                        and math.isfinite(am.radius)
+                        and am.radius > 0.0
+                        and math.isfinite(am.arc_length)
+                        and math.isfinite(am.central_angle_deg)
+                    ):
+                        self.cancel_active_draft()
+                        return False
                 self._finalize_measurement_commit_state()
                 self.measurement_points_completed.emit(self._active_tool, pts)
             self.update()
@@ -1692,11 +2070,92 @@ class MicroscopeViewport(QWidget):
 
         return False
 
+    def _acquire_constrained_measurement_point(self, img_pt: Point2D) -> bool:
+        """Resolve CAD constraints and edge snapping, then commit or stage `img_pt`."""
+        if self._is_measurement_snap_tool():
+            if self._draft_points and not self._validate_pending_measurement_draft_references():
+                self.cancel_active_draft()
+                return True
+            con_res, acq_ref = self._resolve_measurement_constraints(img_pt)
+            if con_res.winning_constraint == WinningConstraint.OSNAP and acq_ref is not None:
+                self._measurement_draft_provenance.append(
+                    MeasurementPointProvenance.from_geometry_reference(
+                        point_index=len(self._draft_points),
+                        raw_cursor_point=img_pt,
+                        reference=acq_ref,
+                    )
+                )
+                if self.commit_resolved_point(acq_ref.acquired_point):
+                    return True
+            if con_res.winning_constraint == WinningConstraint.OST_INTERSECTION:
+                self._pending_measurement_constraint_resolution = (con_res, img_pt)
+                if self.commit_resolved_point(con_res.resolved_position):
+                    return True
+            if con_res.winning_constraint in (WinningConstraint.OST_GUIDE, WinningConstraint.ORTHO):
+                self._pending_measurement_constraint_resolution = (con_res, img_pt)
+                img_pt = con_res.resolved_position
+            else:
+                self._pending_measurement_constraint_resolution = None
+
+        # Delegate to Sub-Pixel Edge Snapping interceptor if registered and enabled for this click
+        if callable(self._edge_snap_interceptor):
+            handled = bool(
+                self._edge_snap_interceptor(self._active_tool, img_pt, list(self._draft_points))
+            )
+            if handled:
+                self.update()
+                return True
+
+        return self.commit_resolved_point(img_pt)
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         pos_f = event.position()
         pos = pos_f.toPoint()
         self._press_viewport_pos = pos
         img_pt = self.transform.viewport_to_image(pos_f.x(), pos_f.y())
+
+        # Temporary Pick Reference Line mode intercepts left-click (select line) and right-click (cancel)
+        if self._reference_line_pick_active:
+            if event.button() == Qt.MouseButton.RightButton:
+                self.cancel_reference_line_pick(emit_signal=True)
+                event.accept()
+                return
+            if event.button() == Qt.MouseButton.LeftButton:
+                if not (math.isfinite(img_pt.x) and math.isfinite(img_pt.y)) or self._image_bgr is None:
+                    self.cancel_reference_line_pick(emit_signal=True)
+                    event.accept()
+                    return
+                hit_line, hit_other = self._hit_test_visible_reference_line(img_pt)
+                if hit_line is not None:
+                    self.cancel_reference_line_pick(emit_signal=False)
+                    self.reference_line_picked.emit(hit_line.geometry_id)
+                elif hit_other is not None:
+                    self.reference_line_pick_rejected.emit(
+                        f"'{hit_other.geometry_type.value.capitalize()}' cannot be used as a reference line — select a visible Line."
+                    )
+                else:
+                    self.reference_line_pick_rejected.emit(
+                        "No visible Line found at clicked location — click an existing Line or press Esc to cancel."
+                    )
+                event.accept()
+                return
+
+        # Temporary Pick Anchor mode intercepts left-click (acquire) and right-click (cancel)
+        if self._anchor_pick_active:
+            if event.button() == Qt.MouseButton.RightButton:
+                self.cancel_anchor_pick(emit_signal=True)
+                event.accept()
+                return
+            if event.button() == Qt.MouseButton.LeftButton:
+                if not (math.isfinite(img_pt.x) and math.isfinite(img_pt.y)) or self._image_bgr is None:
+                    self.cancel_anchor_pick(emit_signal=True)
+                    event.accept()
+                    return
+                res = self._resolve_anchor_pick_point(img_pt)
+                self.cancel_anchor_pick(emit_signal=False)
+                self.anchor_picked.emit(res)
+                event.accept()
+                return
 
         # Middle mouse button or Pan tool initiates viewport pan
         if event.button() == Qt.MouseButton.MiddleButton or (
@@ -1709,8 +2168,22 @@ class MicroscopeViewport(QWidget):
             event.accept()
             return
 
-        # Right-click finishes multi-point polyline/polygon draft if active
-        # Right-click cancels active geometry or annotation interaction or finishes multi-point measurement draft
+        # Right-click finishes multi-point polyline/polygon draft if active (even with active OST state),
+        # unless an annotation or geometry overlay interaction/drag is currently in progress.
+        if (
+            event.button() == Qt.MouseButton.RightButton
+            and self._draft_points
+            and self._active_tool in MULTI_POINT_TOOLS
+            and self._annotation_dragging is None
+            and not self._geometry_draft_points
+            and self._geometry_dragging_vertex is None
+            and self._geometry_dragging_body is None
+        ):
+            self._finish_multi_point_draft()
+            event.accept()
+            return
+
+        # Right-click cancels active geometry or annotation interaction or active non-multipoint draft
         if event.button() == Qt.MouseButton.RightButton and (
             self._annotation_dragging is not None
             or self._geometry_draft_points
@@ -1758,45 +2231,7 @@ class MicroscopeViewport(QWidget):
             event.accept()
             return
 
-        if self._is_measurement_snap_tool():
-            if self._draft_points and not self._validate_pending_measurement_draft_references():
-                self.cancel_active_draft()
-                event.accept()
-                return
-            con_res, acq_ref = self._resolve_measurement_constraints(img_pt)
-            if con_res.winning_constraint == WinningConstraint.OSNAP and acq_ref is not None:
-                self._measurement_draft_provenance.append(
-                    MeasurementPointProvenance.from_geometry_reference(
-                        point_index=len(self._draft_points),
-                        raw_cursor_point=img_pt,
-                        reference=acq_ref,
-                    )
-                )
-                if self.commit_resolved_point(acq_ref.acquired_point):
-                    event.accept()
-                    return
-            if con_res.winning_constraint == WinningConstraint.OST_INTERSECTION:
-                self._pending_measurement_constraint_resolution = (con_res, img_pt)
-                if self.commit_resolved_point(con_res.resolved_position):
-                    event.accept()
-                    return
-            if con_res.winning_constraint in (WinningConstraint.OST_GUIDE, WinningConstraint.ORTHO):
-                self._pending_measurement_constraint_resolution = (con_res, img_pt)
-                img_pt = con_res.resolved_position
-            else:
-                self._pending_measurement_constraint_resolution = None
-
-        # Delegate to Sub-Pixel Edge Snapping interceptor if registered and enabled for this click
-        if callable(self._edge_snap_interceptor):
-            handled = bool(
-                self._edge_snap_interceptor(self._active_tool, img_pt, list(self._draft_points))
-            )
-            if handled:
-                self.update()
-                event.accept()
-                return
-
-        if self.commit_resolved_point(img_pt):
+        if self._acquire_constrained_measurement_point(img_pt):
             event.accept()
             return
 
@@ -1817,6 +2252,36 @@ class MicroscopeViewport(QWidget):
             self.update()
             return
 
+        if self._reference_line_pick_active:
+            hit_line, _ = self._hit_test_visible_reference_line(img_pt)
+            new_hover = hit_line.geometry_id if hit_line is not None else None
+            if new_hover != self._reference_line_hover_id:
+                self._reference_line_hover_id = new_hover
+            self._emit_cursor_coordinates(current_pos)
+            self.update()
+            return
+
+        if self._anchor_pick_active:
+            if self._tracking_settings.enabled:
+                self._ost_hover_cursor_img = img_pt
+                prev_pending = self._tracking_manager._hover_pending
+                self._tracking_manager.update_hover(
+                    self._geometry_overlays,
+                    img_pt,
+                    self.transform,
+                    self._tracking_settings,
+                    image_id=self._active_tracking_image_id,
+                )
+                new_pending = self._tracking_manager._hover_pending
+                if new_pending is None:
+                    self._ost_dwell_timer.stop()
+                elif prev_pending is None or new_pending[:3] != prev_pending[:3]:
+                    self._ost_dwell_timer.start(max(1, int(self._tracking_settings.dwell_ms)))
+            self._resolve_anchor_pick_point(img_pt)
+            self._emit_cursor_coordinates(current_pos)
+            self.update()
+            return
+
         if self._annotation_dragging is not None:
             self._update_annotation_drag_preview(img_pt)
             self._emit_cursor_coordinates(current_pos)
@@ -1824,7 +2289,8 @@ class MicroscopeViewport(QWidget):
             return
 
         if self._geometry_dragging_vertex is not None:
-            self._update_geometry_vertex_preview(img_pt)
+            res = self._resolve_geometry_resize_point(img_pt)
+            self._update_geometry_vertex_preview(res.resolved_position)
             self._emit_cursor_coordinates(current_pos)
             self.update()
             return
@@ -2012,44 +2478,7 @@ class MicroscopeViewport(QWidget):
                     pos.y() - self._press_viewport_pos.y(),
                 )
                 if drag_dist >= 6.0:
-                    if self._is_measurement_snap_tool():
-                        if not self._validate_pending_measurement_draft_references():
-                            self.cancel_active_draft()
-                            event.accept()
-                            return
-                        con_res, acq_ref = self._resolve_measurement_constraints(img_pt)
-                        if con_res.winning_constraint == WinningConstraint.OSNAP and acq_ref is not None:
-                            self._measurement_draft_provenance.append(
-                                MeasurementPointProvenance.from_geometry_reference(
-                                    point_index=len(self._draft_points),
-                                    raw_cursor_point=img_pt,
-                                    reference=acq_ref,
-                                )
-                            )
-                            self.commit_resolved_point(acq_ref.acquired_point)
-                            event.accept()
-                            return
-                        if con_res.winning_constraint == WinningConstraint.OST_INTERSECTION:
-                            self._pending_measurement_constraint_resolution = (con_res, img_pt)
-                            self.commit_resolved_point(con_res.resolved_position)
-                            event.accept()
-                            return
-                        if con_res.winning_constraint in (WinningConstraint.OST_GUIDE, WinningConstraint.ORTHO):
-                            self._pending_measurement_constraint_resolution = (con_res, img_pt)
-                            img_pt = con_res.resolved_position
-                        else:
-                            self._pending_measurement_constraint_resolution = None
-                    if callable(self._edge_snap_interceptor):
-                        handled = bool(
-                            self._edge_snap_interceptor(
-                                self._active_tool, img_pt, list(self._draft_points)
-                            )
-                        )
-                        if handled:
-                            self.update()
-                            event.accept()
-                            return
-                    self.commit_resolved_point(img_pt)
+                    self._acquire_constrained_measurement_point(img_pt)
                     event.accept()
                     return
 
@@ -2063,13 +2492,27 @@ class MicroscopeViewport(QWidget):
         super().mouseDoubleClickEvent(event)
 
     def _finish_multi_point_draft(self) -> None:
+        pts = list(self._draft_points)
+        if not pts:
+            return
+        if not self._validate_pending_measurement_draft_references():
+            self.cancel_active_draft()
+            return
         min_pts = 3 if self._active_tool == MeasurementToolType.POLYGON else 2
-        if len(self._draft_points) >= min_pts:
-            pts = list(self._draft_points)
-            self._draft_points.clear()
-            self.measurement_points_completed.emit(self._active_tool, pts)
-        else:
-            self._draft_points.clear()
+        if len(pts) < min_pts:
+            self.cancel_active_draft()
+            return
+        if self._active_tool == MeasurementToolType.POLYLINE:
+            if polyline_length(pts) <= 1e-9:
+                self.cancel_active_draft()
+                return
+        elif self._active_tool == MeasurementToolType.POLYGON:
+            distinct_pts = {(round(p.x, 9), round(p.y, 9)) for p in pts}
+            if len(distinct_pts) < 3 or polygon_area_shoelace(pts) <= 1e-9:
+                self.cancel_active_draft()
+                return
+        self._finalize_measurement_commit_state()
+        self.measurement_points_completed.emit(self._active_tool, pts)
         self.update()
 
     def _handle_select_mouse_press(self, img_pt: Point2D) -> None:
@@ -2109,6 +2552,8 @@ class MicroscopeViewport(QWidget):
             res = self._resolve_drafting_point(img_pt)
             self._last_commit_resolutions = (res,)
             self._last_commit_used_osnap = res.is_constrained
+            self._active_draft_resolution = None
+            self._last_construction_hud_state = None
             self.geometry_point_created.emit(res.resolved_position)
             self._record_commit_audit(res)
             self._ost_dwell_timer.stop()
@@ -2140,6 +2585,8 @@ class MicroscopeViewport(QWidget):
                 self._draft_point_resolutions.clear()
                 self._last_commit_resolutions = (res_p0, res)
                 self._last_commit_used_osnap = bool(res_p0.is_constrained or res.is_constrained)
+                self._active_draft_resolution = None
+                self._last_construction_hud_state = None
                 committed = self._commit_two_point_geometry(p0, res.resolved_position)
                 if committed:
                     self._record_commit_audit(res, start_res=res_p0)
@@ -2209,6 +2656,7 @@ class MicroscopeViewport(QWidget):
                 obj = self._geometry_manager_ref.get_geometry(gid)
                 self.geometry_selected.emit(gid, is_multi)
                 if not is_multi and not obj.locked:
+                    self._numeric_geometry_preview = None
                     self._geometry_dragging_vertex = (gid, h_idx, copy.deepcopy(obj))
                     self._geometry_preview_override = copy.deepcopy(obj)
                     self.setCursor(Qt.CursorShape.CrossCursor)
@@ -2219,6 +2667,7 @@ class MicroscopeViewport(QWidget):
             if body_hit is not None:
                 self.geometry_selected.emit(body_hit.geometry_id, is_multi)
                 if not is_multi and not body_hit.locked:
+                    self._numeric_geometry_preview = None
                     self._geometry_dragging_body = (
                         body_hit.geometry_id,
                         img_pt,
@@ -2309,10 +2758,19 @@ class MicroscopeViewport(QWidget):
     def _commit_geometry_drag(self, img_pt: Point2D) -> None:
         if self._geometry_dragging_vertex is not None:
             gid, h_idx, _orig = self._geometry_dragging_vertex
+            res = self._resolve_geometry_resize_point(img_pt)
+            self._last_commit_resolutions = (res,)
+            self._last_commit_used_osnap = res.is_constrained
             self._geometry_dragging_vertex = None
             self._geometry_preview_override = None
+            self._active_snap_result = None
+            self._active_ortho_result = None
+            self._ost_dwell_timer.stop()
+            self._ost_hover_cursor_img = None
+            self._tracking_manager.clear()
+            self._active_tracking_result = None
             self.setCursor(Qt.CursorShape.ArrowCursor)
-            self.geometry_resize_completed.emit(gid, h_idx, img_pt)
+            self.geometry_resize_completed.emit(gid, h_idx, res.resolved_position)
             self.update()
             return
 
@@ -2329,6 +2787,8 @@ class MicroscopeViewport(QWidget):
 
     def leaveEvent(self, event: object) -> None:
         self._cursor_viewport_pos = None
+        self._active_draft_resolution = None
+        self._last_construction_hud_state = None
         self.cursor_moved.emit(None, None, "")
         self.update()
         super().leaveEvent(event)  # type: ignore[arg-type]
@@ -2545,6 +3005,20 @@ class MicroscopeViewport(QWidget):
         if self._geometry_preview_override is not None:
             ovr = self._geometry_preview_override
             geoms = [ovr if g.geometry_id == ovr.geometry_id else g for g in geoms]
+        if self._appearance_preview_override is not None:
+            app_gid, app_obj, app_color = self._appearance_preview_override
+            patched: list[GeometryObject] = []
+            for g in geoms:
+                if g.geometry_id == app_gid:
+                    g_copy = copy.deepcopy(g)
+                    if app_obj is not None:
+                        g_copy.appearance = copy.deepcopy(app_obj)
+                    if app_color is not None:
+                        g_copy.color = app_color
+                    patched.append(g_copy)
+                else:
+                    patched.append(g)
+            geoms = patched
         if geoms:
             GeometryOverlayRenderer.render(
                 painter,
@@ -2555,8 +3029,33 @@ class MicroscopeViewport(QWidget):
                 decimal_places=self._decimal_places,
                 suppressed_intrinsic_keys=self._suppressed_intrinsic_keys,
             )
+        if self._numeric_geometry_preview is not None:
+            GeometryOverlayRenderer.render_numeric_preview(
+                painter,
+                self._numeric_geometry_preview,
+                self.transform,
+            )
+        ref_highlight_id = self._reference_line_hover_id or self._selected_reference_line_id
+        if ref_highlight_id:
+            for g in self._geometry_overlays:
+                if g.visible and isinstance(g, LineGeometry) and g.geometry_id == ref_highlight_id:
+                    vp0 = self.transform.image_to_viewport(g.start.x, g.start.y)
+                    vp1 = self.transform.image_to_viewport(g.end.x, g.end.y)
+                    is_hover = ref_highlight_id == self._reference_line_hover_id
+                    pen = QPen(
+                        QColor("#F59E0B" if is_hover else "#22D3EE"),
+                        3.0 if is_hover else 2.2,
+                        Qt.PenStyle.DashLine,
+                    )
+                    painter.save()
+                    painter.setPen(pen)
+                    painter.drawLine(QPointF(vp0.x, vp0.y), QPointF(vp1.x, vp1.y))
+                    painter.restore()
+                    break
         if self._geometry_tool != GeometryToolMode.NONE and self._geometry_draft_points:
-            if self._active_snap_result is not None and self._active_snap_result.snapped:
+            if self._active_draft_resolution is not None:
+                cursor_img = self._active_draft_resolution.resolved_position
+            elif self._active_snap_result is not None and self._active_snap_result.snapped:
                 cursor_img = self._active_snap_result.resolved_position
             elif self._active_tracking_result is not None and self._active_tracking_result.active:
                 cursor_img = self._active_tracking_result.resolved_position
@@ -2579,25 +3078,63 @@ class MicroscopeViewport(QWidget):
                 cursor_img_pt=cursor_img,
                 transform=self.transform,
             )
-        if (self._is_geometry_creation_tool() or self._is_measurement_snap_tool()) and self._tracking_settings.enabled:
+        show_constraints = (
+            self._anchor_pick_active
+            or self._is_geometry_creation_tool()
+            or self._is_measurement_snap_tool()
+            or self._geometry_dragging_vertex is not None
+        )
+        if show_constraints and self._tracking_settings.enabled:
             TrackingFeedbackRenderer.render(
                 painter,
                 self._tracking_manager.references,
                 self._active_tracking_result,
                 self.transform,
             )
-        if (self._is_geometry_creation_tool() or self._is_measurement_snap_tool()) and self._active_ortho_result is not None:
+        if show_constraints and self._active_ortho_result is not None:
             OrthoFeedbackRenderer.render(
                 painter,
                 self._active_ortho_result,
                 self.transform,
                 show_guide_line=self._ortho_settings.show_guide_line,
             )
-        if (
-            (self._is_geometry_creation_tool() or self._is_measurement_snap_tool())
-            and self._active_snap_result is not None
-        ):
+        if show_constraints and self._active_snap_result is not None:
             SnapFeedbackRenderer.render(painter, self._active_snap_result, self.transform)
+
+        if (
+            (self._anchor_pick_active or self._is_geometry_creation_tool())
+            and self._active_draft_resolution is not None
+            and self._cursor_viewport_pos is not None
+        ):
+            cal_snap: CalibrationSnapshot | None = None
+            target_unit: MeasurementUnit = MeasurementUnit.MICROMETER
+            if callable(self._preview_calibration_provider):
+                prov_res = self._preview_calibration_provider()
+                if isinstance(prov_res, tuple) and len(prov_res) == 3:
+                    p_snap, p_unit, p_valid = prov_res
+                    if p_valid and isinstance(p_snap, CalibrationSnapshot) and p_snap.is_valid:
+                        cal_snap = p_snap
+                        if isinstance(p_unit, MeasurementUnit):
+                            target_unit = p_unit
+            hud_mode = GeometryToolMode.POINT if self._anchor_pick_active else self._geometry_tool
+            hud_draft = () if self._anchor_pick_active else self._geometry_draft_points
+            hud_state = build_construction_hud_state(
+                tool_mode=hud_mode,
+                draft_points=hud_draft,
+                resolution=self._active_draft_resolution,
+                calibration=cal_snap,
+                target_unit=target_unit,
+                decimal_places=self._decimal_places,
+            )
+            self._last_construction_hud_state = hud_state
+            ConstructionHudRenderer.render(
+                painter,
+                hud_state,
+                self.transform,
+                (float(self.width()), float(self.height())),
+            )
+        else:
+            self._last_construction_hud_state = None
 
     def _draw_dimension_annotations(self, painter: QPainter) -> None:
         if not self._dimension_annotations:

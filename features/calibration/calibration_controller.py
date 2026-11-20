@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -17,6 +18,11 @@ from core.calibration.detection_worker import LiveReferenceDetectionWorker
 from core.calibration.digital_reticle import DigitalReticleConfig
 from core.calibration.multi_reference_detector import MultiReferenceDetectionResult
 from core.camera.camera_manager import CameraManager
+from core.drafting_assistance import (
+    MeasurementPointAcquisitionMethod,
+    MeasurementPointProvenance,
+    serialize_measurement_geometry_references,
+)
 from core.imaging.image_manager import ImageManager
 from core.measurement.coordinate_transform import Point2D
 from core.measurement.geometry import euclidean_distance
@@ -81,6 +87,7 @@ class CalibrationController(QObject):
 
         self._last_ref_points: tuple[Point2D, Point2D] | None = None
         self._last_ref_snap_metadata: list[dict[str, object]] = []
+        self._last_ref_geometry_provenance: dict[str, object] | None = None
         self._last_logged_version: int = 0
         self.magnifier_coordinator = CalibrationMagnifierCoordinator(
             viewport=self.viewport,
@@ -214,6 +221,25 @@ class CalibrationController(QObject):
             return
 
         self._last_ref_points = (p1, p2)
+        prov_tuple = getattr(self.viewport, "last_measurement_commit_provenance", ())
+        if (
+            isinstance(prov_tuple, (tuple, list))
+            and len(prov_tuple) == 2
+            and all(isinstance(p, MeasurementPointProvenance) for p in prov_tuple)
+            and any(
+                p.acquisition_method
+                in (
+                    MeasurementPointAcquisitionMethod.GEOMETRY_REFERENCE,
+                    MeasurementPointAcquisitionMethod.TRACKING_CONSTRAINT,
+                    MeasurementPointAcquisitionMethod.ORTHO_CONSTRAINT,
+                    MeasurementPointAcquisitionMethod.EDGE_SNAP,
+                )
+                for p in prov_tuple
+            )
+        ):
+            self._last_ref_geometry_provenance = serialize_measurement_geometry_references(prov_tuple)
+        else:
+            self._last_ref_geometry_provenance = None
         self.right_toolbar.tabs.setCurrentIndex(3)
         self.right_toolbar.spn_pixel_dist.setValue(px_dist)
 
@@ -278,6 +304,15 @@ class CalibrationController(QObject):
         )
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.created_profile is not None:
             profile = dlg.created_profile
+            if (
+                self._last_ref_geometry_provenance is not None
+                and "geometry_references" not in profile.reference_dimensions
+            ):
+                profile.reference_dimensions["geometry_references"] = copy.deepcopy(
+                    self._last_ref_geometry_provenance
+                )
+                self._persist_profile_and_history_to_db(profile)
+            self._last_ref_geometry_provenance = None
             self.right_toolbar.txt_cal_name.setText(profile.profile_name)
             self.right_toolbar.txt_cal_mag.setText(profile.magnification)
             self.right_toolbar.spn_pixel_dist.setValue(profile.pixel_distance)
@@ -338,6 +373,8 @@ class CalibrationController(QObject):
         }
         if self._last_ref_snap_metadata:
             ref_dims["edge_snapping"] = list(self._last_ref_snap_metadata)
+        if self._last_ref_geometry_provenance is not None:
+            ref_dims["geometry_references"] = copy.deepcopy(self._last_ref_geometry_provenance)
 
         try:
             profile = self.calibration_engine.create_profile(
@@ -358,6 +395,7 @@ class CalibrationController(QObject):
                 QMessageBox.warning(self.parent_window, "Invalid Calibration Input", str(exc))
             return None
 
+        self._last_ref_geometry_provenance = None
         self._persist_profile_and_history_to_db(profile)
         self._finalize_activated_profile(profile)
         return profile

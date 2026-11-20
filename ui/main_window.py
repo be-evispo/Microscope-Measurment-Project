@@ -191,6 +191,9 @@ class MainWindow(QMainWindow):
         self.calibration_controller.calibration_changed.connect(
             self.geometry_controller.on_calibration_changed
         )
+        self.calibration_controller.calibration_changed.connect(
+            self._refresh_inspector_calibration_state
+        )
         self.geometry_controller.geometries_changed.connect(
             self._on_geometry_state_changed
         )
@@ -241,6 +244,9 @@ class MainWindow(QMainWindow):
         self.viewport.geometry_delete_selected_requested.connect(
             self.geometry_controller.delete_selected_geometries
         )
+        self.viewport.geometry_interaction_cancelled.connect(
+            self._on_viewport_geometry_interaction_cancelled
+        )
 
         # Phase 5C.3.2 Geometry Inspector signal wiring
         self.geometry_inspector.property_update_requested.connect(
@@ -270,15 +276,80 @@ class MainWindow(QMainWindow):
         self.geometry_inspector.annotation_reset_requested.connect(
             self.geometry_controller.reset_annotation_placement
         )
+        self.geometry_inspector.construction_preview_requested.connect(
+            self._on_inspector_construction_preview
+        )
+        self.geometry_inspector.construction_apply_requested.connect(
+            self._on_inspector_construction_apply
+        )
+        self.geometry_inspector.construction_cancel_requested.connect(
+            self._on_inspector_construction_cancel
+        )
+        self.geometry_inspector.construction_mode_changed.connect(
+            self._on_inspector_construction_mode_changed
+        )
+        self.geometry_inspector.refinement_preview_requested.connect(
+            self._on_inspector_refinement_preview
+        )
+        self.geometry_inspector.refinement_apply_requested.connect(
+            self._on_inspector_refinement_apply
+        )
+        self.geometry_inspector.refinement_cancel_requested.connect(
+            self._on_inspector_refinement_cancel
+        )
+        self.geometry_inspector.reference_dimension_assign_requested.connect(
+            self._on_inspector_reference_dimension_assign
+        )
+        self.geometry_inspector.reference_dimension_clear_requested.connect(
+            self._on_inspector_reference_dimension_clear
+        )
+        self.geometry_inspector.appearance_preview_requested.connect(
+            self._on_inspector_appearance_preview
+        )
+        self.geometry_inspector.appearance_preview_cancelled.connect(
+            self.viewport.clear_appearance_preview
+        )
+        self.geometry_inspector.appearance_update_requested.connect(
+            self._on_inspector_appearance_update
+        )
+        self.geometry_inspector.geometry_undo_requested.connect(self._on_geometry_undo)
+        self.geometry_inspector.geometry_redo_requested.connect(self._on_geometry_redo)
+        self.geometry_inspector.anchor_pick_requested.connect(self._on_inspector_anchor_pick_requested)
+        self.geometry_inspector.reference_line_pick_requested.connect(
+            self._on_inspector_reference_line_pick_requested
+        )
+        self.geometry_inspector.reference_line_cleared.connect(
+            self._on_inspector_reference_line_cleared
+        )
+        self.viewport.anchor_picked.connect(self._on_viewport_anchor_picked)
+        self.viewport.anchor_pick_cancelled.connect(self._on_viewport_anchor_pick_cancelled)
+        self.viewport.reference_line_picked.connect(self._on_viewport_reference_line_picked)
+        self.viewport.reference_line_pick_cancelled.connect(
+            self._on_viewport_reference_line_pick_cancelled
+        )
+        self.viewport.reference_line_pick_rejected.connect(
+            self._on_viewport_reference_line_pick_rejected
+        )
+        self.menu_bar.geometry_undo_requested.connect(self._on_geometry_undo)
+        self.menu_bar.geometry_redo_requested.connect(self._on_geometry_redo)
+
+        self._last_preview_result: object | None = None
+        self._last_preview_fingerprint: tuple[object, ...] | None = None
+        self._last_ref_preview_result: object | None = None
+        self._last_ref_preview_fingerprint: tuple[object, ...] | None = None
 
         self._connect_signals()
         self._sync_initial_state()
         self._sync_geometry_overlays_to_viewport()
         self._refresh_geometry_inspector_all()
+        self._refresh_inspector_calibration_state()
+        self._sync_geometry_undo_redo_state()
 
     def _on_geometry_tool_changed(self, mode: object) -> None:
         self.left_toolbar.set_active_geometry_tool(mode)  # type: ignore[arg-type]
         self.menu_bar.set_active_geometry_tool(mode)  # type: ignore[arg-type]
+        if hasattr(self, "geometry_inspector"):
+            self.geometry_inspector.sync_toolbar_geometry_tool(mode)  # type: ignore[arg-type]
 
     def _on_viewport_geometry_point(self, pt: object) -> None:
         snap = self.geometry_controller.is_edge_snap_enabled()
@@ -326,12 +397,23 @@ class MainWindow(QMainWindow):
         )
 
     def _on_viewport_geometry_rectangle(self, origin: object, width: float, height: float) -> None:
-        snap = (
-            self.geometry_controller.is_edge_snap_enabled()
-            and not self.viewport.last_commit_used_osnap
-        )
+        snap = self.geometry_controller.is_edge_snap_enabled()
+        res_list = self.viewport.last_commit_resolutions
+        res0 = res_list[0] if len(res_list) >= 1 else None
+        res1 = res_list[1] if len(res_list) >= 2 else None
+        if res0 is not None and res0.is_constrained:
+            origin_res = res0
+        elif res1 is not None and res1.is_constrained:
+            origin_res = res1
+        else:
+            origin_res = res0
         created = self.geometry_controller.create_rectangle(
-            origin, width, height, snap_origin=snap, select=True  # type: ignore[arg-type]
+            origin,  # type: ignore[arg-type]
+            width,
+            height,
+            snap_origin=snap,
+            select=True,
+            origin_resolution=origin_res,
         )
         self.viewport.notify_committed_geometry(created.geometry_id)
 
@@ -351,7 +433,65 @@ class MainWindow(QMainWindow):
                 return
             self.geometry_controller.select_geometry(gid, multi=False)
 
+    def _clear_stale_selection_and_state_previews(self) -> None:
+        """Clear transient refinement/appearance previews without disturbing unrelated operations."""
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.viewport.clear_refinement_preview()
+        self.viewport.clear_appearance_preview()
+
+    def _on_viewport_geometry_interaction_cancelled(self) -> None:
+        """Synchronize GeometryInspector state when viewport cancels active previews (e.g. Escape)."""
+        self._last_preview_result = None
+        self._last_preview_fingerprint = None
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.geometry_inspector.invalidate_preview(clear_feedback=True)
+        self.geometry_inspector.invalidate_refinement_preview(clear_feedback=True)
+        self.geometry_inspector._restore_appearance_controls()
+
+    def _sync_geometry_undo_redo_state(self) -> None:
+        """Synchronize Inspector buttons and menu actions with GeometryController history."""
+        can_undo = self.geometry_controller.can_undo
+        can_redo = self.geometry_controller.can_redo
+        self.geometry_inspector.set_undo_redo_state(can_undo, can_redo)
+        self.menu_bar.set_geometry_undo_redo_state(can_undo, can_redo)
+
+    def _clear_all_transient_geometry_previews(self) -> None:
+        """Clear transient construction/refinement/appearance previews without creating history."""
+        self.viewport.clear_numeric_geometry_preview()
+        self.viewport.clear_refinement_preview()
+        self.viewport.clear_appearance_preview()
+        self._on_viewport_geometry_interaction_cancelled()
+
+    def _on_geometry_undo(self) -> None:
+        self._clear_all_transient_geometry_previews()
+        if self.geometry_controller.undo():
+            self.status_bar.showMessage("Undid geometry action.")
+        else:
+            self.status_bar.showMessage("Nothing to undo in geometry.")
+        self._sync_geometry_undo_redo_state()
+
+    def _on_geometry_redo(self) -> None:
+        self._clear_all_transient_geometry_previews()
+        if self.geometry_controller.redo():
+            self.status_bar.showMessage("Redid geometry action.")
+        else:
+            self.status_bar.showMessage("Nothing to redo in geometry.")
+        self._sync_geometry_undo_redo_state()
+
     def _on_geometry_state_changed(self) -> None:
+        self._clear_stale_selection_and_state_previews()
+        ref_snap = self.geometry_inspector.reference_line_snapshot
+        if ref_snap is not None and self._last_preview_result is not None:
+            try:
+                self.geometry_controller._validate_reference_line_snapshot(ref_snap)
+            except Exception as exc:
+                self._last_preview_result = None
+                self._last_preview_fingerprint = None
+                self.viewport.clear_numeric_geometry_preview()
+                self.geometry_inspector.invalidate_preview()
+                self.geometry_inspector.set_construction_feedback(str(exc), is_error=True)
         self._sync_geometry_overlays_to_viewport()
         self.geometry_inspector.refresh_properties(
             self.geometry_controller.manager.get_selected_geometries()
@@ -361,6 +501,7 @@ class MainWindow(QMainWindow):
             self.geometry_controller.list_geometries(include_hidden=True),
         )
         self._refresh_selected_annotation_inspector()
+        self._sync_geometry_undo_redo_state()
 
     def _on_geometry_dimensions_recalculated(self, *_args: object) -> None:
         self._sync_geometry_overlays_to_viewport()
@@ -370,6 +511,7 @@ class MainWindow(QMainWindow):
         )
 
     def _on_geometry_selection_changed(self, *_args: object) -> None:
+        self._clear_stale_selection_and_state_previews()
         self._sync_geometry_overlays_to_viewport()
         self.geometry_inspector.refresh_properties(
             self.geometry_controller.manager.get_selected_geometries()
@@ -402,9 +544,19 @@ class MainWindow(QMainWindow):
         )
         active = self.geometry_controller.active_image
         self.viewport.set_active_tracking_image_id(active.image_id if active is not None else "")
+        self._last_preview_result = None
+        self._last_preview_fingerprint = None
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.geometry_inspector.set_active_image_id(active.image_id if active is not None else None)
         self.geometry_inspector.clear_for_image_switch()
+        self.viewport.cancel_reference_line_pick(emit_signal=False)
+        self.viewport.set_active_reference_line_id(None)
+        self.viewport.clear_numeric_geometry_preview()
         self._sync_geometry_overlays_to_viewport()
         self._refresh_geometry_inspector_all()
+        self._refresh_inspector_calibration_state()
+        self._sync_geometry_undo_redo_state()
 
     def _refresh_geometry_inspector_all(self) -> None:
         self.geometry_inspector.refresh_properties(
@@ -437,10 +589,539 @@ class MainWindow(QMainWindow):
     def _on_inspector_annotation_update(self, ann_id: str, updates: dict) -> None:
         self.geometry_controller.update_annotation(ann_id, **updates)
 
+    def _refresh_inspector_calibration_state(self, *_args: object) -> None:
+        snap, _ = self.geometry_controller._active_calibration_snapshot_and_unit()
+        is_valid = snap is not None and snap.is_valid
+        is_aniso = bool(snap.is_anisotropic) if is_valid and snap is not None else False
+        cal_fp = (
+            (
+                snap.calibration_id,
+                snap.version,
+                float(snap.scale_x_um_per_pixel),
+                float(snap.scale_y_um_per_pixel),
+                snap.transformation_matrix,
+                snap.calibration_status,
+            )
+            if is_valid and snap is not None
+            else None
+        )
+        self.geometry_inspector.set_calibration_state(
+            is_valid, is_aniso, calibration_fingerprint=cal_fp
+        )
+        if (
+            self._last_preview_fingerprint is not None
+            and self._last_preview_fingerprint
+            != self.geometry_inspector.current_construction_fingerprint()
+        ):
+            self._last_preview_result = None
+            self._last_preview_fingerprint = None
+        if (
+            self._last_ref_preview_fingerprint is not None
+            and self._last_ref_preview_fingerprint
+            != self.geometry_inspector.current_refinement_fingerprint()
+        ):
+            self._last_ref_preview_result = None
+            self._last_ref_preview_fingerprint = None
+
+    def _on_inspector_anchor_pick_requested(self, active: bool) -> None:
+        if active:
+            started = self.viewport.begin_anchor_pick()
+            if not started:
+                self.geometry_inspector.set_anchor_pick_active(False)
+                self.geometry_inspector.set_construction_feedback(
+                    "Load an image before picking an anchor from the viewport.",
+                    is_error=True,
+                )
+        else:
+            self.viewport.cancel_anchor_pick(emit_signal=False)
+
+    def _on_viewport_anchor_picked(self, resolution: object) -> None:
+        active = self.geometry_controller.active_image
+        image_id = active.image_id if active is not None else None
+        cal, _ = self.geometry_controller._active_calibration_snapshot_and_unit()
+        self.geometry_inspector.apply_picked_anchor(
+            resolution,  # type: ignore[arg-type]
+            image_id=image_id,
+            calibration=cal,
+        )
+
+    def _on_viewport_anchor_pick_cancelled(self) -> None:
+        self.geometry_inspector.set_anchor_pick_active(False)
+
+    def _on_inspector_reference_line_pick_requested(self, active: bool) -> None:
+        if active:
+            started = self.viewport.begin_reference_line_pick()
+            if not started:
+                self.geometry_inspector.set_reference_line_pick_active(False)
+                self.geometry_inspector.set_construction_feedback(
+                    "Load an image before picking a reference line from the viewport.",
+                    is_error=True,
+                )
+        else:
+            self.viewport.cancel_reference_line_pick(emit_signal=False)
+
+    def _on_viewport_reference_line_picked(self, geometry_id: str) -> None:
+        try:
+            snapshot = self.geometry_controller.capture_reference_line_snapshot(geometry_id)
+            geom = self.geometry_controller.get_geometry(geometry_id)
+        except Exception as exc:
+            self.geometry_inspector.set_reference_line_pick_active(False)
+            self.geometry_inspector.set_construction_feedback(str(exc), is_error=True)
+            return
+        self.geometry_inspector.apply_reference_line_snapshot(snapshot, label=geom.label)
+        self.viewport.set_active_reference_line_id(snapshot.geometry_id)
+
+    def _on_viewport_reference_line_pick_cancelled(self) -> None:
+        self.geometry_inspector.set_reference_line_pick_active(False)
+
+    def _on_viewport_reference_line_pick_rejected(self, reason: str) -> None:
+        self.geometry_inspector.set_construction_feedback(reason, is_error=True)
+
+    def _on_inspector_reference_line_cleared(self) -> None:
+        self.viewport.set_active_reference_line_id(None)
+
+    def _format_construction_preview_summary(self, payload: dict, res: object) -> str:
+        from core.geometry_overlay.geometry_constructor import LineAngleRelationship
+        from core.geometry_overlay.geometry_models import GeometryType, LineGeometry
+        from ui.construction_hud_renderer import format_constraint_label
+
+        geom = getattr(res, "geometry", None)
+        if not isinstance(geom, LineGeometry):
+            return ""
+        unit = payload["unit"]
+        unit_str = unit.value if hasattr(unit, "value") else str(unit)
+        angle_phys = bool(payload.get("angle_in_physical_space", False))
+        space_tag = "Physical" if angle_phys else "Image"
+
+        picked = payload.get("picked_anchor")
+        active = self.geometry_controller.active_image
+        active_img_id = active.image_id if active is not None else None
+        if picked is not None and picked.image_id == active_img_id:
+            prov_tag = format_constraint_label(picked.resolution)
+            if prov_tag == "Raw" or prov_tag is None:
+                prov_tag = "Viewport Pick"
+        else:
+            prov_tag = "Manual"
+
+        snap, _ = self.geometry_controller._active_calibration_snapshot_and_unit()
+        if snap is not None and snap.is_valid:
+            cal_str = "Valid (Anisotropic)" if snap.is_anisotropic else "Valid (Isotropic)"
+        else:
+            cal_str = "Unavailable"
+
+        lines: list[str] = [
+            f"Start: ({geom.start.x:.2f}, {geom.start.y:.2f}) px [{prov_tag}]",
+            f"End: ({geom.end.x:.2f}, {geom.end.y:.2f}) px",
+            f"Length: {float(payload['length']):.2f} {unit_str}",
+        ]
+        ref = payload.get("reference_line")
+        if ref is not None:
+            ref_lbl = str(payload.get("reference_line_label", "") or "").strip()
+            ref_id = f"{ref_lbl} ({ref.geometry_id})" if ref_lbl else ref.geometry_id
+            rel = payload.get("relationship")
+            direction = int(payload.get("direction", 1))
+            if rel == LineAngleRelationship.PARALLEL:
+                rel_str = f"Parallel ({'Forward' if direction == 1 else 'Reverse'})"
+            elif rel == LineAngleRelationship.PERPENDICULAR:
+                rel_str = f"Perpendicular ({'Clockwise' if direction == 1 else 'Counterclockwise'})"
+            else:
+                off = float(payload.get("angular_offset_deg", 0.0))
+                rel_str = f"Relative ({off:+.2f}°)"
+            resolved_ang = None
+            spec = getattr(geom, "definition_spec", None)
+            if spec is not None and isinstance(spec.metadata, dict):
+                ang_meta = spec.metadata.get("angle_reference")
+                if isinstance(ang_meta, dict) and "resulting_angle_deg" in ang_meta:
+                    resolved_ang = float(ang_meta["resulting_angle_deg"])
+            lines.append(f"Ref: {ref_id} | {rel_str}")
+            if resolved_ang is not None:
+                lines.append(f"Angle: {resolved_ang:.2f}° [{space_tag}]")
+        else:
+            lines.append(f"Angle: {float(payload.get('angle_deg', 0.0)):.2f}° [{space_tag}]")
+        lines.append(f"Calibration: {cal_str}")
+        return "\n".join(lines)
+
+    def _preview_construction_from_payload(self, payload: dict):
+        from app.constants import MeasurementUnit
+        from core.geometry_overlay.geometry_models import GeometryInputMode, GeometryType
+        from core.measurement.coordinate_transform import Point2D
+
+        g_type = payload["geometry_type"]
+        unit = payload["unit"]
+        picked = payload.get("picked_anchor")
+        active = self.geometry_controller.active_image
+        active_img_id = active.image_id if active is not None else None
+        has_valid_pick = picked is not None and picked.image_id == active_img_id
+        input_mode = GeometryInputMode.HYBRID if has_valid_pick else GeometryInputMode.NUMERIC
+        pick_res = picked.resolution if has_valid_pick else None
+
+        if g_type == GeometryType.POINT:
+            if has_valid_pick:
+                # Preserve exact source-image float64 pixel coordinates without unit round-trip drift
+                return self.geometry_controller.preview_numeric_point(
+                    picked.position_px,
+                    unit=MeasurementUnit.PIXEL,
+                    position_resolution=pick_res,
+                    input_mode=input_mode,
+                )
+            return self.geometry_controller.preview_numeric_point(
+                Point2D(payload["x"], payload["y"]),
+                unit=unit,
+                input_mode=input_mode,
+            )
+        if g_type == GeometryType.LINE:
+            start_pt = picked.position_px if has_valid_pick else Point2D(payload["start_x"], payload["start_y"])
+            ref_line = payload.get("reference_line")
+            if ref_line is not None:
+                return self.geometry_controller.preview_numeric_line_from_reference(
+                    start_pt,
+                    payload["length"],
+                    ref_line,
+                    payload["relationship"],
+                    direction=int(payload.get("direction", 1)),
+                    angular_offset_deg=float(payload.get("angular_offset_deg", 0.0)),
+                    unit=unit,
+                    start_resolution=pick_res,
+                    input_mode=GeometryInputMode.HYBRID,
+                    angle_in_physical_space=bool(payload.get("angle_in_physical_space", False)),
+                )
+            return self.geometry_controller.preview_numeric_line(
+                start_pt,
+                payload["length"],
+                payload["angle_deg"],
+                unit=unit,
+                start_resolution=pick_res,
+                input_mode=input_mode,
+                angle_in_physical_space=bool(payload.get("angle_in_physical_space", False)),
+            )
+        if g_type == GeometryType.CIRCLE:
+            size_mode = payload.get("size_mode", "radius")
+            val = payload["value"]
+            center_pt = picked.position_px if has_valid_pick else Point2D(payload["center_x"], payload["center_y"])
+            return self.geometry_controller.preview_numeric_circle(
+                center_pt,
+                radius=val if size_mode == "radius" else None,
+                diameter=val if size_mode == "diameter" else None,
+                unit=unit,
+                center_resolution=pick_res,
+                input_mode=input_mode,
+            )
+        if g_type == GeometryType.RECTANGLE:
+            origin_pt = picked.position_px if has_valid_pick else Point2D(payload["origin_x"], payload["origin_y"])
+            return self.geometry_controller.preview_numeric_rectangle(
+                origin_pt,
+                payload["width"],
+                payload["height"],
+                unit=unit,
+                origin_resolution=pick_res,
+                input_mode=input_mode,
+            )
+        raise ValueError(f"Unsupported geometry type for numeric construction: {g_type!r}")
+
+    def _on_inspector_construction_preview(self, payload: dict) -> None:
+        fp = payload.get("_fingerprint") or self.geometry_inspector.current_construction_fingerprint()
+        try:
+            res = self._preview_construction_from_payload(payload)
+        except Exception as exc:
+            # Invalid preview must NOT replace a previously valid preview
+            self.geometry_inspector.set_construction_feedback(str(exc), is_error=True)
+            return
+        self._last_preview_result = res
+        self._last_preview_fingerprint = fp
+        summary = self._format_construction_preview_summary(payload, res)
+        self.geometry_inspector.mark_preview_valid(fp, summary_text=summary)
+        self.viewport.set_numeric_geometry_preview(res.geometry)
+
+    def _on_inspector_construction_apply(self, payload: dict) -> None:
+        from app.constants import MeasurementUnit
+
+        current_fp = self.geometry_inspector.current_construction_fingerprint()
+        if (
+            self._last_preview_result is None
+            or self._last_preview_fingerprint != current_fp
+            or self.viewport.numeric_geometry_preview is None
+        ):
+            self.geometry_inspector.invalidate_preview()
+            self.geometry_inspector.set_construction_feedback(
+                "Preview is missing or outdated — click Preview before Apply.",
+                is_error=True,
+            )
+            return
+
+        # Revalidate reference snapshot and calibration before committing
+        ref_line = payload.get("reference_line")
+        if ref_line is not None:
+            try:
+                self.geometry_controller._validate_reference_line_snapshot(ref_line)
+            except Exception as exc:
+                self._last_preview_result = None
+                self._last_preview_fingerprint = None
+                self.viewport.clear_numeric_geometry_preview()
+                self.geometry_inspector.invalidate_preview()
+                self.geometry_inspector.set_construction_feedback(str(exc), is_error=True)
+                return
+
+        needs_cal = (
+            payload.get("unit") != MeasurementUnit.PIXEL
+            or bool(payload.get("angle_in_physical_space", False))
+        )
+        if needs_cal:
+            snap, _ = self.geometry_controller._active_calibration_snapshot_and_unit()
+            prev_geom = getattr(self._last_preview_result, "geometry", None)
+            prev_spec = getattr(prev_geom, "definition_spec", None)
+            if (
+                snap is None
+                or not snap.is_valid
+                or (
+                    prev_spec is not None
+                    and (
+                        prev_spec.calibration_id != snap.calibration_id
+                        or prev_spec.calibration_version != snap.version
+                    )
+                )
+            ):
+                self._last_preview_result = None
+                self._last_preview_fingerprint = None
+                self.viewport.clear_numeric_geometry_preview()
+                self.geometry_inspector.invalidate_preview()
+                self.geometry_inspector.set_construction_feedback(
+                    "Active calibration is missing or changed since preview — click Preview before Apply.",
+                    is_error=True,
+                )
+                return
+
+        try:
+            self.geometry_controller.commit_construction(
+                self._last_preview_result, select=True  # type: ignore[arg-type]
+            )
+        except Exception as exc:
+            # Failed Apply preserves existing preview and inputs
+            self.geometry_inspector.set_construction_feedback(str(exc), is_error=True)
+            return
+        self._last_preview_result = None
+        self._last_preview_fingerprint = None
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.viewport.clear_numeric_geometry_preview()
+        self.viewport.set_active_reference_line_id(None)
+        self.geometry_inspector.reset_construction_inputs()
+
+    def _on_inspector_construction_cancel(self) -> None:
+        self._last_preview_result = None
+        self._last_preview_fingerprint = None
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.viewport.clear_numeric_geometry_preview()
+        self.geometry_inspector.invalidate_preview(clear_feedback=True)
+
+    def _on_inspector_construction_mode_changed(self, mode: str, tool_mode: object) -> None:
+        from ui.geometry_overlay_renderer import GeometryToolMode
+
+        self._last_preview_result = None
+        self._last_preview_fingerprint = None
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.geometry_inspector.invalidate_preview(clear_feedback=True)
+        if mode == "interactive":
+            self.viewport.clear_numeric_geometry_preview()
+            if isinstance(tool_mode, GeometryToolMode):
+                self.viewport.set_geometry_tool(tool_mode)
+        else:
+            # Switching to numeric mode must not commit incomplete interactive drafts
+            self.viewport.cancel_geometry_interaction()
+            if self.viewport.geometry_tool != GeometryToolMode.NONE:
+                self.viewport.set_geometry_tool(GeometryToolMode.NONE)
+
+    def _preview_refinement_from_payload(self, payload: dict):
+        from core.geometry_overlay.geometry_models import GeometryType
+
+        gid = str(payload["geometry_id"])
+        g_type = payload["geometry_type"]
+        unit = payload["unit"]
+        if g_type == GeometryType.POINT:
+            return self.geometry_controller.preview_refine_geometry(
+                gid,
+                x=payload["x"],
+                y=payload["y"],
+                unit=unit,
+            )
+        if g_type == GeometryType.LINE:
+            return self.geometry_controller.preview_refine_geometry(
+                gid,
+                start_x=payload.get("start_x"),
+                start_y=payload.get("start_y"),
+                length=payload["length"],
+                angle_deg=payload["angle_deg"],
+                unit=unit,
+                angle_in_physical_space=bool(payload.get("angle_in_physical_space", False)),
+            )
+        if g_type == GeometryType.CIRCLE:
+            size_mode = payload.get("size_mode", "radius")
+            val = payload["value"]
+            return self.geometry_controller.preview_refine_geometry(
+                gid,
+                center_x=payload.get("center_x"),
+                center_y=payload.get("center_y"),
+                radius=val if (val is not None and size_mode == "radius") else None,
+                diameter=val if (val is not None and size_mode == "diameter") else None,
+                unit=unit,
+            )
+        if g_type == GeometryType.RECTANGLE:
+            return self.geometry_controller.preview_refine_geometry(
+                gid,
+                origin_x=payload.get("origin_x"),
+                origin_y=payload.get("origin_y"),
+                width=payload["width"],
+                height=payload["height"],
+                unit=unit,
+            )
+        raise ValueError(f"Unsupported geometry type for numeric refinement: {g_type!r}")
+
+    def _on_inspector_refinement_preview(self, payload: dict) -> None:
+        fp = payload.get("_fingerprint") or self.geometry_inspector.current_refinement_fingerprint()
+        try:
+            res = self._preview_refinement_from_payload(payload)
+        except Exception as exc:
+            self.geometry_inspector.set_refinement_feedback(str(exc), is_error=True)
+            return
+        self._last_ref_preview_result = res
+        self._last_ref_preview_fingerprint = fp
+        self.geometry_inspector.mark_refinement_preview_valid(fp)
+        self.viewport.set_numeric_geometry_preview(res.geometry)
+
+    def _on_inspector_refinement_apply(self, payload: dict) -> None:
+        current_fp = self.geometry_inspector.current_refinement_fingerprint()
+        gid = str(payload.get("geometry_id", ""))
+        try:
+            existing = self.geometry_controller.get_geometry(gid)
+        except KeyError:
+            self._last_ref_preview_result = None
+            self._last_ref_preview_fingerprint = None
+            self.geometry_inspector.invalidate_refinement_preview()
+            self.geometry_inspector.set_refinement_feedback(
+                "Target geometry no longer exists.", is_error=True
+            )
+            return
+        if existing.locked:
+            self._last_ref_preview_result = None
+            self._last_ref_preview_fingerprint = None
+            self.geometry_inspector.invalidate_refinement_preview()
+            self.geometry_inspector.set_refinement_feedback(
+                "Geometry is locked — unlock to refine.", is_error=True
+            )
+            return
+        if (
+            self._last_ref_preview_result is None
+            or current_fp is None
+            or self._last_ref_preview_fingerprint != current_fp
+            or self.viewport.numeric_geometry_preview is None
+        ):
+            self.geometry_inspector.invalidate_refinement_preview()
+            self.geometry_inspector.set_refinement_feedback(
+                "Refinement preview is missing or outdated — click Preview before Apply.",
+                is_error=True,
+            )
+            return
+        try:
+            self.geometry_controller.commit_construction(
+                self._last_ref_preview_result  # type: ignore[arg-type]
+            )
+        except Exception as exc:
+            self.geometry_inspector.set_refinement_feedback(str(exc), is_error=True)
+            return
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.viewport.clear_numeric_geometry_preview()
+        self.geometry_inspector.invalidate_refinement_preview(clear_feedback=True)
+
+    def _on_inspector_refinement_cancel(self) -> None:
+        self._last_ref_preview_result = None
+        self._last_ref_preview_fingerprint = None
+        self.viewport.clear_numeric_geometry_preview()
+        self.geometry_inspector.invalidate_refinement_preview(clear_feedback=True)
+
+    def _on_inspector_reference_dimension_assign(self, geometry_id: str, payload: dict) -> None:
+        from core.geometry_overlay.geometry_models import ReferenceDimensionAssignment
+
+        try:
+            assignment = ReferenceDimensionAssignment(
+                assigned_value=payload["assigned_value"],
+                unit=payload["unit"],
+                dimension_property=payload.get("dimension_property"),
+                reference_id=payload.get("reference_id"),
+                reference_description=payload.get("reference_description", ""),
+                reference_source=payload.get("reference_source", ""),
+                certificate_reference=payload.get("certificate_reference", ""),
+                reference_uncertainty=payload.get("reference_uncertainty"),
+                operator_identity=payload.get("operator_identity"),
+            )
+            self.geometry_controller.assign_reference_dimension(geometry_id, assignment)
+        except Exception as exc:
+            self.geometry_inspector.set_reference_dimension_feedback(str(exc), is_error=True)
+
+    def _on_inspector_reference_dimension_clear(self, geometry_id: str) -> None:
+        try:
+            self.geometry_controller.clear_reference_dimension(geometry_id)
+        except Exception as exc:
+            self.geometry_inspector.set_reference_dimension_feedback(str(exc), is_error=True)
+
+    def _on_inspector_appearance_preview(self, geometry_id: str, updates: dict) -> None:
+        from core.geometry_overlay.geometry_models import GeometryAppearance
+
+        try:
+            current = self.geometry_controller.get_geometry(geometry_id)
+        except KeyError:
+            self.viewport.clear_appearance_preview()
+            return
+        if current.locked or self.geometry_controller.selected_ids != [geometry_id]:
+            self.viewport.clear_appearance_preview()
+            return
+        cur_app = current.appearance
+        try:
+            preview_app = GeometryAppearance(
+                line_width_px=updates.get("line_width_px", cur_app.line_width_px),
+                line_pattern=updates.get("line_pattern", cur_app.line_pattern),
+                opacity=updates.get("opacity", cur_app.opacity),
+            )
+        except ValueError:
+            return
+        self.viewport.set_appearance_preview(
+            geometry_id,
+            appearance=preview_app,
+            color=updates.get("color"),
+        )
+
+    def _on_inspector_appearance_update(self, geometry_id: str, updates: dict) -> None:
+        self.viewport.clear_appearance_preview()
+        try:
+            current = self.geometry_controller.get_geometry(geometry_id)
+        except KeyError:
+            self._refresh_geometry_inspector_all()
+            return
+        if current.locked or self.geometry_controller.selected_ids != [geometry_id]:
+            self._refresh_geometry_inspector_all()
+            return
+        try:
+            self.geometry_controller.update_properties(
+                geometry_id,
+                color=updates.get("color"),
+                line_width_px=updates.get("line_width_px"),
+                line_pattern=updates.get("line_pattern"),
+                opacity=updates.get("opacity"),
+            )
+        except Exception:
+            self._refresh_geometry_inspector_all()
+
     def _on_viewport_geometry_resize(self, geometry_id: str, handle_index: int, new_pt: object) -> None:
         snap = self.geometry_controller.is_edge_snap_enabled()
+        res_list = self.viewport.last_commit_resolutions
+        res0 = res_list[0] if res_list else None
         self.geometry_controller.resize_geometry(
-            geometry_id, handle_index, new_pt, snap=snap  # type: ignore[arg-type]
+            geometry_id,
+            handle_index,
+            new_pt,  # type: ignore[arg-type]
+            snap=snap,
+            resolution=res0,
         )
 
     def _sync_geometry_overlays_to_viewport(self, *_args: object) -> None:
@@ -602,9 +1283,10 @@ class MainWindow(QMainWindow):
         self.menu_bar.results_panel_toggled.connect(self.results_panel.setVisible)
         self.menu_bar.qc_inspection_toggled.connect(self.inspection_dock.setVisible)
         self.inspection_dock.visibilityChanged.connect(self.menu_bar.act_qc_inspection.setChecked)
-        self.menu_bar.geometry_inspector_toggled.connect(self.geometry_inspector_dock.setVisible)
+        self.menu_bar.geometry_inspector_toggled.connect(self._set_geometry_inspector_visible)
+        self.left_toolbar.geometry_inspector_toggled.connect(self._set_geometry_inspector_visible)
         self.geometry_inspector_dock.visibilityChanged.connect(
-            self.menu_bar.act_geometry_inspector.setChecked
+            self._on_geometry_inspector_dock_visibility_changed
         )
         self.results_panel.collapse_toggled.connect(self._on_results_panel_collapsed)
 
@@ -738,6 +1420,30 @@ class MainWindow(QMainWindow):
         self.menu_bar.act_rulers.blockSignals(True)
         self.menu_bar.act_rulers.setChecked(enabled)
         self.menu_bar.act_rulers.blockSignals(False)
+
+    def _set_geometry_inspector_visible(self, visible: bool) -> None:
+        visible_bool = bool(visible)
+        if self.geometry_inspector_dock.isVisible() != visible_bool:
+            self.geometry_inspector_dock.setVisible(visible_bool)
+        if visible_bool:
+            self.geometry_inspector_dock.raise_()
+            self.geometry_inspector.ensure_usable_tab_on_open()
+        self._sync_geometry_inspector_toggle_controls(visible_bool)
+
+    def _on_geometry_inspector_dock_visibility_changed(self, visible: bool) -> None:
+        visible_bool = bool(visible)
+        if visible_bool:
+            self.geometry_inspector.ensure_usable_tab_on_open()
+        else:
+            self.viewport.cancel_anchor_pick(emit_signal=True)
+            self.viewport.cancel_reference_line_pick(emit_signal=True)
+        self._sync_geometry_inspector_toggle_controls(visible_bool)
+
+    def _sync_geometry_inspector_toggle_controls(self, visible: bool) -> None:
+        self.menu_bar.act_geometry_inspector.blockSignals(True)
+        self.menu_bar.act_geometry_inspector.setChecked(visible)
+        self.menu_bar.act_geometry_inspector.blockSignals(False)
+        self.left_toolbar.set_geometry_inspector_visible(visible)
 
     def _on_results_panel_collapsed(self, collapsed: bool) -> None:
         if collapsed:

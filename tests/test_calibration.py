@@ -181,72 +181,75 @@ def test_calibration_controller_interactive_workflow_and_dialogs(tmp_path: Path)
     _ensure_qapp()
     cfg = ConfigurationManager(config_path=tmp_path / "config.json")
     win = MainWindow(config_manager=cfg)
-    # Isolate test profile storage
-    win.calibration_engine = CalibrationEngine(storage_path=tmp_path / "profiles.json")
-    win.calibration_controller.calibration_engine = win.calibration_engine
-    win.measurement_controller.calibration_engine = win.calibration_engine
-    win.calibration_controller.refresh_calibration_ui()
+    try:
+        # Isolate test profile storage
+        win.calibration_engine = CalibrationEngine(storage_path=tmp_path / "profiles.json")
+        win.calibration_controller.calibration_engine = win.calibration_engine
+        win.measurement_controller.calibration_engine = win.calibration_engine
+        win.calibration_controller.refresh_calibration_ui()
 
-    # 1. Attempting to switch display unit to mm while uncalibrated must stay in PIXEL mode
-    win.calibration_controller.set_display_unit("mm")
-    assert win.calibration_engine.effective_unit == MeasurementUnit.PIXEL
+        # 1. Attempting to switch display unit to mm while uncalibrated must stay in PIXEL mode
+        win.calibration_controller.set_display_unit("mm")
+        assert win.calibration_engine.effective_unit == MeasurementUnit.PIXEL
 
-    # 2. Create an uncalibrated distance measurement (400 px) — also pre-fills Measured Pixels if 0
-    rec = win.measurement_controller._on_viewport_points_completed(
-        MeasurementToolType.DISTANCE,
-        [Point2D(100.0, 100.0), Point2D(500.0, 100.0)],
-    )
-    assert rec is not None
-    assert rec.physical_value is None
-    assert rec.unit == MeasurementUnit.PIXEL
+        # 2. Create an uncalibrated distance measurement (400 px) — also pre-fills Measured Pixels if 0
+        rec = win.measurement_controller._on_viewport_points_completed(
+            MeasurementToolType.DISTANCE,
+            [Point2D(100.0, 100.0), Point2D(500.0, 100.0)],
+        )
+        assert rec is not None
+        assert rec.physical_value is None
+        assert rec.unit == MeasurementUnit.PIXEL
 
-    # 3. Start reference line drawing & complete 2 points (800 px = 1.0 mm)
-    win.calibration_controller.start_reference_line_drawing()
-    assert win.viewport.active_tool == MeasurementToolType.CALIBRATE
-    win.viewport.measurement_points_completed.emit(
-        MeasurementToolType.CALIBRATE,
-        [Point2D(100.0, 200.0), Point2D(900.0, 200.0)],
-    )
-    assert math.isclose(win.right_toolbar.spn_pixel_dist.value(), 800.0)
+        # 3. Start reference line drawing & complete 2 points (800 px = 1.0 mm)
+        win.calibration_controller.start_reference_line_drawing()
+        assert win.viewport.active_tool == MeasurementToolType.CALIBRATE
+        win.viewport.measurement_points_completed.emit(
+            MeasurementToolType.CALIBRATE,
+            [Point2D(100.0, 200.0), Point2D(900.0, 200.0)],
+        )
+        assert math.isclose(win.right_toolbar.spn_pixel_dist.value(), 800.0)
 
-    # 4. Save calibration profile and verify automatic recalibration of the 400 px measurement -> 0.5 mm
-    win.right_toolbar.txt_cal_name.setText("Test 10x Reticle")
-    win.right_toolbar.spn_ref_len.setValue(1.0)
-    saved_profile = win.calibration_controller.save_manual_calibration_from_ui()
-    assert saved_profile is not None
-    assert math.isclose(saved_profile.calibration_factor, 1.0 / 800.0)
-    assert rec.physical_value is not None
-    assert math.isclose(rec.physical_value, 0.5)
-    assert rec.unit == MeasurementUnit.MILLIMETER
+        # 4. Save calibration profile and verify automatic recalibration of the 400 px measurement -> 0.5 mm
+        win.right_toolbar.txt_cal_name.setText("Test 10x Reticle")
+        win.right_toolbar.spn_ref_len.setValue(1.0)
+        saved_profile = win.calibration_controller.save_manual_calibration_from_ui()
+        assert saved_profile is not None
+        assert math.isclose(saved_profile.calibration_factor, 1.0 / 800.0)
+        assert rec.physical_value is not None
+        assert math.isclose(rec.physical_value, 0.5)
+        assert rec.unit == MeasurementUnit.MILLIMETER
 
-    # 5. Switch display unit to µm -> 400 px becomes 500 µm
-    win.calibration_controller.set_display_unit("µm")
-    assert rec.unit == MeasurementUnit.MICROMETER
-    assert math.isclose(rec.physical_value or 0.0, 500.0)
+        # 5. Switch display unit to µm -> 400 px becomes 500 µm
+        win.calibration_controller.set_display_unit("µm")
+        assert rec.unit == MeasurementUnit.MICROMETER
+        assert math.isclose(rec.physical_value or 0.0, 500.0)
 
-    # 6. Load an image with different resolution (640x480) and verify resolution mismatch warning triggers
-    synth_img = np.zeros((480, 640, 3), dtype=np.uint8)
-    win.viewport.set_image(synth_img, fit=False)
-    valid, warnings = win.calibration_controller.check_active_calibration_validity()
-    assert not valid
-    assert any("Resolution mismatch" in w for w in warnings)
+        # 6. Load an image with different resolution (640x480) and verify resolution mismatch warning triggers
+        synth_img = np.zeros((480, 640, 3), dtype=np.uint8)
+        win.viewport.set_image(synth_img, fit=False)
+        valid, warnings = win.calibration_controller.check_active_calibration_validity()
+        assert not valid
+        assert any("Resolution mismatch" in w for w in warnings)
 
-    # 7. Instantiate Verification, ManualCalibration, & Profile Manager dialogs cleanly
-    ver_dlg = CalibrationVerificationDialog(saved_profile, initial_pixel_distance=800.0)
-    assert "PASS" in ver_dlg.lbl_status.text()
+        # 7. Instantiate Verification, ManualCalibration, & Profile Manager dialogs cleanly
+        ver_dlg = CalibrationVerificationDialog(saved_profile, initial_pixel_distance=800.0)
+        assert "PASS" in ver_dlg.lbl_status.text()
 
-    man_dlg = ManualCalibrationDialog(
-        win.calibration_engine,
-        initial_pixel_distance=250.0,
-        initial_reference_length=0.5,
-        initial_unit=MeasurementUnit.MILLIMETER,
-        initial_profile_name="Dialog 20x Profile",
-        camera_identifier="USB-Cam",
-        resolution=(1280, 800),
-    )
-    man_dlg._on_save()
-    assert man_dlg.created_profile is not None
-    assert math.isclose(man_dlg.created_profile.calibration_factor, 0.5 / 250.0)
+        man_dlg = ManualCalibrationDialog(
+            win.calibration_engine,
+            initial_pixel_distance=250.0,
+            initial_reference_length=0.5,
+            initial_unit=MeasurementUnit.MILLIMETER,
+            initial_profile_name="Dialog 20x Profile",
+            camera_identifier="USB-Cam",
+            resolution=(1280, 800),
+        )
+        man_dlg._on_save()
+        assert man_dlg.created_profile is not None
+        assert math.isclose(man_dlg.created_profile.calibration_factor, 0.5 / 250.0)
 
-    mgr_dlg = CalibrationProfileManagerDialog(win.calibration_engine)
-    assert mgr_dlg.table.rowCount() == 2
+        mgr_dlg = CalibrationProfileManagerDialog(win.calibration_engine)
+        assert mgr_dlg.table.rowCount() == 2
+    finally:
+        win.close()

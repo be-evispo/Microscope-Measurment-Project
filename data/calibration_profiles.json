@@ -1,8 +1,8 @@
 {
-  "active_profile_id": "CAL-D0EB65",
+  "active_profile_id": "CAL-255AD0",
   "calibration_mode": "manual",
   "reticle_config": {
-    "enabled": true,
+    "enabled": false,
     "reticle_type": "vertical_ruler",
     "unit": "mm",
     "major_division": 7.01,
@@ -835,6 +835,217 @@
       "validation_status": "valid",
       "validation_error": null,
       "version": 104,
+      "transformation_matrix": null
+    },
+    {
+      "profile_id": "CAL-DA4151",
+      "profile_name": "Calibrated 1280x720",
+      "camera_identifier": "USB#3:USB Microscope Camera #3 (DirectShow)",
+      "camera_id": "USB#3:USB Microscope Camera #3 (DirectShow)",
+      "resolution": [
+        1280,
+        720
+      ],
+      "reference_distance": 0.79,
+      "pixel_distance": 77.8379,
+      "calibration_factor": 0.010149297450213842,
+      "unit": "mm",
+      "magnification": "",
+      "calibration_date": "2026-11-19T06:31:21.480212+00:00",
+      "notes": "",
+      "status": "Valid",
+      "working_distance_mm": null,
+      "scale_x_um_per_pixel": 10.149297450213842,
+      "scale_y_um_per_pixel": 10.149297450213842,
+      "calibration_method": "manual",
+      "reference_type": "stage_micrometer",
+      "reference_dimensions": {
+        "known_distance": 0.79,
+        "unit": "mm",
+        "geometry_references": {
+          "version": 1,
+          "has_geometry_references": true,
+          "points": [
+            {
+              "point_index": 0,
+              "acquisition_method": "geometry_reference",
+              "winning_constraint": "osnap",
+              "acquired_point": {
+                "x": 1173.2870607819523,
+                "y": 367.7767663899091
+              },
+              "raw_cursor_point": {
+                "x": 1173.8318086851411,
+                "y": 368.91654983572806
+              },
+              "reference_id": "GREF-CABAE997",
+              "source_geometry_id": "GEO-83370018",
+              "reference_geometry_ids": [
+                "GEO-83370018"
+              ],
+              "tracking_reference_ids": [],
+              "source_image_id": "IMG-4A637D96",
+              "geometry_type": "rectangle",
+              "snap_mode": "endpoint",
+              "original_geometry_definition": {
+                "height": 34.02533426420524,
+                "origin": {
+                  "x": 1095.4491272623252,
+                  "y": 333.75143212570384
+                },
+                "width": 77.83793351962709
+              },
+              "reference_snapshot": {
+                "version": 1,
+                "reference_id": "GREF-CABAE997",
+                "source_geometry_id": "GEO-83370018",
+                "source_image_id": "IMG-4A637D96",
+                "geometry_type": "rectangle",
+                "snap_mode": "endpoint",
+                "acquired_point": {
+                  "x": 1173.2870607819523,
+                  "y": 367.7767663899091
+                },
+                "original_geometry_definition": {
+                  "height": 34.02533426420524,
+                  "origin": {
+                    "x": 1095.4491272623252,
+                    "y": 333.75143212570384
+                  },
+                  "width": 77.83793351962709
+                },
+                "source_geometry_snapshot": {
+                  "geometry_id": "GEO-83370018",
+                  "image_id": "IMG-4A637D96",
+                  "geometry_type": "rectangle",
+                  "geometry_data": {
+                    "height": 34.02533426420524,
+                    "origin": {
+                      "x": 1095.4491272623252,
+                      "y": 333.75143212570384
+                    },
+                    "width": 77.83793351962709
+                  },
+                  "label": "",
+                  "color": "#38BDF8",
+                  "locked": false,
+                  "created_at": "2026-11-19T06:30:13.449991+00:00",
+                  "updated_at": "2026-11-19T06:30:40.031698+00:00"
+                },
+                "secondary_geometry_snapshot": null,
+                "metadata": {
+                  "corner": 2
+                },
+                "provenance": {
+                  "acquired_at": "2026-11-19T06:30:58.281652+00:00",
+                  "distance_image_px": 1.2632721723332805,
+                  "distance_viewport_px": 4.608428825172122,
+                  "measurement_tool": "calibrate",
+                  "raw_cursor_point": {
+                    "x": 1173.8318086851411,
+                    "y": 368.91654983572806
+                  }
+                },
+                "acquired_at": "2026-11-19T06:30:58.281652+00:00"
+              },
+              "acquired_at": "2026-11-19T06:30:58.281652+00:00",
+              "metadata": {
+                "corner": 2
+              }
+            },
+            {
+              "point_index": 1,
+              "acquisition_method": "geometry_reference",
+              "winning_constraint": "osnap",
+              "acquired_point": {
+                "x": 1095.4491272623252,
+                "y": 367.7767663899091
+              },
+              "raw_cursor_point": {
+                "x": 1095.798385140308,
+                "y": 368.73380177122027
+              },
+              "reference_id": "GREF-8A167B22",
+              "source_geometry_id": "GEO-83370018",
+              "reference_geometry_ids": [
+                "GEO-83370018"
+              ],
+              "tracking_reference_ids": [],
+              "source_image_id": "IMG-4A637D96",
+              "geometry_type": "rectangle",
+              "snap_mode": "endpoint",
+              "original_geometry_definition": {
+                "height": 34.02533426420524,
+                "origin": {
+                  "x": 1095.4491272623252,
+                  "y": 333.75143212570384
+                },
+                "width": 77.83793351962709
+              },
+              "reference_snapshot": {
+                "version": 1,
+                "reference_id": "GREF-8A167B22",
+                "source_geometry_id": "GEO-83370018",
+                "source_image_id": "IMG-4A637D96",
+                "geometry_type": "rectangle",
+                "snap_mode": "endpoint",
+                "acquired_point": {
+                  "x": 1095.4491272623252,
+                  "y": 367.7767663899091
+                },
+                "original_geometry_definition": {
+                  "height": 34.02533426420524,
+                  "origin": {
+                    "x": 1095.4491272623252,
+                    "y": 333.75143212570384
+                  },
+                  "width": 77.83793351962709
+                },
+                "source_geometry_snapshot": {
+                  "geometry_id": "GEO-83370018",
+                  "image_id": "IMG-4A637D96",
+                  "geometry_type": "rectangle",
+                  "geometry_data": {
+                    "height": 34.02533426420524,
+                    "origin": {
+                      "x": 1095.4491272623252,
+                      "y": 333.75143212570384
+                    },
+                    "width": 77.83793351962709
+                  },
+                  "label": "",
+                  "color": "#38BDF8",
+                  "locked": false,
+                  "created_at": "2026-11-19T06:30:13.449991+00:00",
+                  "updated_at": "2026-11-19T06:30:40.031698+00:00"
+                },
+                "secondary_geometry_snapshot": null,
+                "metadata": {
+                  "corner": 3
+                },
+                "provenance": {
+                  "acquired_at": "2026-11-19T06:31:00.592015+00:00",
+                  "distance_image_px": 1.0187726863312159,
+                  "distance_viewport_px": 3.7164923892174335,
+                  "measurement_tool": "calibrate",
+                  "raw_cursor_point": {
+                    "x": 1095.798385140308,
+                    "y": 368.73380177122027
+                  }
+                },
+                "acquired_at": "2026-11-19T06:31:00.592015+00:00"
+              },
+              "acquired_at": "2026-11-19T06:31:00.592015+00:00",
+              "metadata": {
+                "corner": 3
+              }
+            }
+          ]
+        }
+      },
+      "validation_status": "valid",
+      "validation_error": null,
+      "version": 107,
       "transformation_matrix": null
     }
   ]

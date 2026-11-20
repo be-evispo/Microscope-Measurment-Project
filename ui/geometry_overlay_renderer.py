@@ -16,8 +16,10 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
 from core.geometry_overlay.geometry_models import (
     CircleGeometry,
     DimensionStatus,
+    GeometryAppearance,
     GeometryDimension,
     GeometryDimensionType,
+    GeometryLinePattern,
     GeometryObject,
     LineGeometry,
     PointGeometry,
@@ -43,6 +45,23 @@ class GeometryOverlayRenderer:
     HANDLE_SIZE_PX: float = 7.0
     POINT_RADIUS_PX: float = 4.0
     POINT_CROSSHAIR_PX: float = 7.0
+    DEFAULT_PREVIEW_WIDTH_PX: float = 1.6
+    DEFAULT_PREVIEW_OPACITY: float = 0.9
+
+    @staticmethod
+    def _qt_pen_style_for_pattern(pattern: GeometryLinePattern) -> Qt.PenStyle:
+        if pattern == GeometryLinePattern.DASHED:
+            return Qt.PenStyle.DashLine
+        if pattern == GeometryLinePattern.DOTTED:
+            return Qt.PenStyle.DotLine
+        return Qt.PenStyle.SolidLine
+
+    @classmethod
+    def _resolve_appearance(cls, geom: GeometryObject) -> GeometryAppearance:
+        app = getattr(geom, "appearance", None)
+        if isinstance(app, GeometryAppearance):
+            return app
+        return GeometryAppearance()
 
     @classmethod
     def render(
@@ -75,23 +94,38 @@ class GeometryOverlayRenderer:
             if not base_color.isValid():
                 base_color = QColor("#38BDF8")
 
-            pen_width = 2.4 if is_selected else 1.6
-            pen = QPen(base_color, pen_width)
-            if geom.locked:
-                pen.setStyle(Qt.PenStyle.DashLine)
+            appearance = cls._resolve_appearance(geom)
+            pen_width = float(appearance.line_width_px)
+            if is_selected:
+                pen_width = max(pen_width + 0.8, 2.4)
+
+            pen_style = cls._qt_pen_style_for_pattern(appearance.line_pattern)
+            pen = QPen(base_color, pen_width, pen_style)
+            if appearance.line_pattern == GeometryLinePattern.DOTTED:
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            # GeometryOverlayRenderer transforms coordinates explicitly into logical
+            # viewport pixels, so non-cosmetic pen widths are already zoom-invariant.
             pen.setCosmetic(False)
+
+            # Isolate geometry opacity per-object so it never leaks into annotations
+            # or accumulates across repeated paint operations.
+            painter.save()
+            painter.setOpacity(painter.opacity() * float(appearance.opacity))
 
             if is_selected:
                 # Subtle white outer halo for crisp contrast against dark/bright specimens
-                halo_pen = QPen(QColor(255, 255, 255, 170), pen_width + 1.8)
-                if geom.locked:
-                    halo_pen.setStyle(Qt.PenStyle.DashLine)
+                halo_pen = QPen(QColor(255, 255, 255, 170), pen_width + 1.8, pen_style)
+                if appearance.line_pattern == GeometryLinePattern.DOTTED:
+                    halo_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                halo_pen.setCosmetic(False)
                 cls._draw_shape(painter, geom, transform, halo_pen)
 
             cls._draw_shape(painter, geom, transform, pen)
 
             if is_selected:
                 cls._draw_selection_handles(painter, geom, transform, base_color)
+
+            painter.restore()
 
             label_text = cls._format_annotation_text(
                 geom,
@@ -291,6 +325,7 @@ class GeometryOverlayRenderer:
         cursor_img_pt: Point2D | None,
         transform: CoordinateTransform,
         color: str = "#38BDF8",
+        appearance: GeometryAppearance | None = None,
     ) -> None:
         """Render a temporary dashed preview during interactive geometry drawing."""
         if not draft_points or cursor_img_pt is None:
@@ -303,7 +338,23 @@ class GeometryOverlayRenderer:
             preview_color = QColor("#38BDF8")
 
         painter.save()
-        pen = QPen(preview_color, 1.6, Qt.PenStyle.DashLine)
+        if appearance is not None:
+            width = float(appearance.line_width_px)
+            style = cls._qt_pen_style_for_pattern(appearance.line_pattern)
+            if style == Qt.PenStyle.SolidLine:
+                # Keep preview visually distinguishable from committed solid geometry
+                style = Qt.PenStyle.DashLine
+            opacity = float(appearance.opacity)
+        else:
+            width = cls.DEFAULT_PREVIEW_WIDTH_PX
+            style = Qt.PenStyle.DashLine
+            opacity = cls.DEFAULT_PREVIEW_OPACITY
+
+        painter.setOpacity(painter.opacity() * opacity)
+        pen = QPen(preview_color, width, style)
+        if style == Qt.PenStyle.DotLine:
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setCosmetic(False)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
 
@@ -330,4 +381,40 @@ class GeometryOverlayRenderer:
             h_vp = transform.image_distance_to_viewport(h_img)
             painter.drawRect(QRectF(tl_vp.x, tl_vp.y, w_vp, h_vp))
 
+        painter.restore()
+
+    @classmethod
+    def render_numeric_preview(
+        cls,
+        painter: QPainter,
+        geometry: GeometryObject,
+        transform: CoordinateTransform,
+    ) -> None:
+        """Render an uncommitted numeric construction preview (Point/Line/Circle/Rectangle).
+
+        Respects ``GeometryAppearance`` and ``geometry.color`` in zoom-invariant
+        logical viewport pixels while keeping uncommitted previews visually
+        distinguishable from committed solid overlays.
+        """
+        if not getattr(geometry, "visible", True):
+            return
+
+        preview_color = QColor(geometry.color)
+        if not preview_color.isValid():
+            preview_color = QColor("#38BDF8")
+
+        appearance = cls._resolve_appearance(geometry)
+        width = float(appearance.line_width_px)
+        style = cls._qt_pen_style_for_pattern(appearance.line_pattern)
+        if style == Qt.PenStyle.SolidLine:
+            # Keep uncommitted numeric preview visually distinguishable from committed solid geometry
+            style = Qt.PenStyle.DashLine
+
+        painter.save()
+        painter.setOpacity(painter.opacity() * float(appearance.opacity) * cls.DEFAULT_PREVIEW_OPACITY)
+        pen = QPen(preview_color, width, style)
+        if style == Qt.PenStyle.DotLine:
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setCosmetic(False)
+        cls._draw_shape(painter, geometry, transform, pen)
         painter.restore()
